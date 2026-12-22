@@ -75,7 +75,7 @@ export const DeepAiDiagnosticSuite: React.FC<Props> = ({ isOpen, onClose, prompt
           initial={{ scale: 0.95, opacity: 0, y: 15 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.95, opacity: 0, y: 15 }}
-          className="bg-white dark:bg-[#141416] rounded-3xl shadow-2xl border border-slate-200 dark:border-white/15 w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]"
+          className="bg-white dark:bg-[#141416] rounded-3xl shadow-2xl border border-slate-200 dark:border-white/15 w-full max-w-4xl overflow-hidden flex flex-col max-h-[90dvh]"
           onClick={e => e.stopPropagation()}
           dir="rtl"
         >

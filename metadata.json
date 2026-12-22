@@ -1,6 +1,6 @@
 {
   "name": "PandaPrompt",
-  "description": "אפליקציה מתקדמת לשמירה, ארגון, חיפוש ושימוש חוזר בפרומפטים ל-AI בעברית.",
+  "description": "סביבת עבודה חכמה לניהול פרומפטים, הרצת שרשראות AI מול Gemini, מאמן פרומפטים עם רובריקה ו-Diff, בדיקות חיות וערכות קהילה.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

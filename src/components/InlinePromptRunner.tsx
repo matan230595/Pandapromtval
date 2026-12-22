@@ -20,7 +20,7 @@ export const InlinePromptRunner: React.FC<Props> = ({
   prompt,
   onShowToast,
 }) => {
-  const [model, setModel] = useState<'gemini-3.8-flash' | 'gemini-3.1-pro-preview'>('gemini-3.8-flash');
+  const [model, setModel] = useState<'gemini-4-hydrogen' | 'gemini-3.1-flash-lite'>('gemini-4-hydrogen');
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
   const [isRunning, setIsRunning] = useState(false);
   const [output, setOutput] = useState<string>('');
@@ -98,7 +98,7 @@ export const InlinePromptRunner: React.FC<Props> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: compiledPrompt,
-          model: model === 'gemini-3.1-pro-preview' ? 'gemini-3.1-pro-preview' : 'gemini-3.8-flash',
+          model,
           systemInstruction: prompt.platform ? `אתה מומחה מנוסה ל-${prompt.platform}. ענה בצורה הטובה ביותר לפרומפט הבא.` : undefined
         })
       });
@@ -189,8 +189,8 @@ export const InlinePromptRunner: React.FC<Props> = ({
                   onChange={(e) => setModel(e.target.value as any)}
                   className="bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-lg px-2.5 py-1 font-bold text-slate-800 dark:text-slate-200 outline-none"
                 >
-                  <option value="gemini-3.8-flash">⚡ Gemini 1.5 Flash (מהיר וחסכוני)</option>
-                  <option value="gemini-3.1-pro-preview">🧠 Gemini 1.5 Pro (חשיבה עמוקה)</option>
+                  <option value="gemini-4-hydrogen">🧠 Gemini 4 Hydrogen (מאוזן וחכם)</option>
+                  <option value="gemini-3.1-flash-lite">⚡ Gemini 3.1 Flash-Lite (מהיר וחסכוני)</option>
                 </select>
               </div>
 

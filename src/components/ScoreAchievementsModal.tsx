@@ -59,7 +59,7 @@ export const ScoreAchievementsModal: React.FC<Props> = ({ isOpen, onClose, onSho
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
         onClick={e => e.stopPropagation()}
-        className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-white/10 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+        className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-white/10 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90dvh]"
       >
         {/* Top Header with Level & Points */}
         <div className="p-6 bg-gradient-to-r from-amber-500 via-indigo-600 to-purple-600 text-white relative shrink-0">

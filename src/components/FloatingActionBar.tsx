@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trash2, FolderPlus, Download, X, Tags, Copy, ArrowRightLeft, Edit3 } from 'lucide-react';
+import { Trash2, FolderPlus, Download, X, Tags, Copy, ArrowRightLeft, Edit3, FileText } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface Props {
@@ -9,6 +9,7 @@ interface Props {
   onMove: () => void;
   onRename?: () => void;
   onExport: () => void;
+  onExportPdf?: () => void;
   onTag: () => void;
   onCopyList?: () => void;
   onCompare?: () => void;
@@ -20,6 +21,7 @@ export const FloatingActionBar: React.FC<Props> = ({
   onDelete,
   onMove,
   onExport,
+  onExportPdf,
   onRename,
   onTag,
   onCopyList,
@@ -32,14 +34,10 @@ export const FloatingActionBar: React.FC<Props> = ({
           initial={{ opacity: 0, y: 50, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 50, scale: 0.95 }}
-          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 p-2 bg-white/95 dark:bg-[#1a1a1a]/95 backdrop-blur-md shadow-2xl rounded-2xl border border-slate-200/80 dark:border-white/10 max-w-[95vw] overflow-x-auto"
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 bg-white/95 dark:bg-[#1a1a1a]/95 backdrop-blur-md shadow-2xl rounded-2xl border border-slate-200/80 dark:border-white/10 max-w-[calc(100vw-1.25rem)] overflow-x-auto no-scrollbar scroll-strip-x touch-pan-x"
         >
           {/* Persistent Selected Count Indicator */}
-          <div className="flex items-center gap-2 px-3.5 py-1.5 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-extrabold rounded-xl text-xs sm:text-sm border border-indigo-200/60 dark:border-indigo-800/40 shadow-xs shrink-0">
-            <span className="flex h-2 w-2 relative">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-600 dark:bg-indigo-400"></span>
-            </span>
+          <div className="min-h-[44px] md:min-h-[36px] flex items-center gap-2 px-3 sm:px-3.5 py-1.5 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-extrabold rounded-xl text-xs sm:text-sm border border-indigo-200/60 dark:border-indigo-800/40 shadow-xs shrink-0 tabular-nums">
             <span>{selectedCount} נבחרו</span>
           </div>
           
@@ -47,8 +45,9 @@ export const FloatingActionBar: React.FC<Props> = ({
           
           {onCopyList && (
             <button
+              type="button"
               onClick={onCopyList}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0"
+              className="min-h-[44px] md:min-h-[36px] flex items-center gap-1.5 px-3 py-2 md:py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0 whitespace-nowrap active:scale-95"
               title="העתק את כל הפרומפטים הנבחרים כרשימה אחת"
             >
               <Copy className="w-4 h-4 text-indigo-500" />
@@ -58,25 +57,40 @@ export const FloatingActionBar: React.FC<Props> = ({
 
           {selectedCount === 2 && onCompare && (
             <button
+              type="button"
               onClick={onCompare}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 rounded-xl transition-colors shrink-0"
+              className="min-h-[44px] md:min-h-[36px] flex items-center gap-1.5 px-3 py-2 md:py-1.5 text-xs sm:text-sm font-semibold bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 rounded-xl transition-colors shrink-0 whitespace-nowrap active:scale-95"
             >
               <ArrowRightLeft className="w-4 h-4" />
               <span>השווה 2</span>
             </button>
           )}
           <button
+            type="button"
             onClick={onExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0"
+            className="min-h-[44px] md:min-h-[36px] flex items-center gap-1.5 px-3 py-2 md:py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0 whitespace-nowrap active:scale-95"
             title="ייצא פריטים נבחרים כ-JSON"
           >
             <Download className="w-4 h-4 text-cyan-500" />
-            <span>ייצא</span>
+            <span>ייצא JSON</span>
           </button>
 
+          {onExportPdf && (
+            <button
+              type="button"
+              onClick={onExportPdf}
+              className="min-h-[44px] md:min-h-[36px] flex items-center gap-1.5 px-3 py-2 md:py-1.5 text-xs sm:text-sm font-semibold hover:bg-purple-50 dark:hover:bg-purple-950/30 rounded-xl transition-colors text-purple-700 dark:text-purple-300 shrink-0 whitespace-nowrap active:scale-95"
+              title="ייצא פריטים נבחרים לקובץ PDF מעוצב"
+            >
+              <FileText className="w-4 h-4 text-purple-500" />
+              <span>ייצא PDF</span>
+            </button>
+          )}
+
           <button
+            type="button"
             onClick={onTag}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0"
+            className="min-h-[44px] md:min-h-[36px] flex items-center gap-1.5 px-3 py-2 md:py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0 whitespace-nowrap active:scale-95"
             title="הוסף או הסר תגיות מכל הפריטים הנבחרים"
           >
             <Tags className="w-4 h-4 text-emerald-500" />
@@ -85,16 +99,18 @@ export const FloatingActionBar: React.FC<Props> = ({
 
           {onRename && (
             <button
+              type="button"
               onClick={onRename}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0"
+              className="min-h-[44px] md:min-h-[36px] flex items-center gap-1.5 px-3 py-2 md:py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0 whitespace-nowrap active:scale-95"
             >
               <Edit3 className="w-4 h-4 text-amber-500" />
               <span>שנה שם</span>
             </button>
           )}
           <button
+            type="button"
             onClick={onMove}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0"
+            className="min-h-[44px] md:min-h-[36px] flex items-center gap-1.5 px-3 py-2 md:py-1.5 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors text-slate-700 dark:text-slate-300 shrink-0 whitespace-nowrap active:scale-95"
             title="העבר לתיקייה"
           >
             <FolderPlus className="w-4 h-4 text-blue-500" />
@@ -103,8 +119,9 @@ export const FloatingActionBar: React.FC<Props> = ({
 
           {/* Delete Button with Shortcut Indicator */}
           <button
+            type="button"
             onClick={onDelete}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl transition-colors shrink-0 group"
+            className="min-h-[44px] md:min-h-[36px] flex items-center gap-1.5 px-3 py-2 md:py-1.5 text-xs sm:text-sm font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl transition-colors shrink-0 whitespace-nowrap group active:scale-95"
             title="מחק את כל הפריטים הנבחרים (Ctrl+Delete)"
           >
             <Trash2 className="w-4 h-4 group-hover:scale-110 transition-transform" />
@@ -118,8 +135,10 @@ export const FloatingActionBar: React.FC<Props> = ({
 
           {/* Clear selection with Esc badge */}
           <button
+            type="button"
             onClick={onClear}
-            className="flex items-center gap-1 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors rounded-xl shrink-0"
+            aria-label="בטל בחירה"
+            className="min-w-[44px] min-h-[44px] md:min-w-[36px] md:min-h-[36px] flex items-center justify-center gap-1 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors rounded-xl shrink-0 active:scale-95"
             title="בטל בחירה (Esc)"
           >
             <X className="w-4 h-4" />

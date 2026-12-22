@@ -11,16 +11,16 @@ export const IntegrationPanel: React.FC<Props> = ({ prompt }) => {
   const [copiedCode, setCopiedCode] = useState('');
   
   const snippets = {
-    curl: `curl -X GET "https://api.pandaprompt.com/v1/prompts/\${prompt.id}" \\\\
+    curl: `curl -X GET "https://api.pandaprompt.com/v1/prompts/${prompt.id}" \\
   -H "Authorization: Bearer YOUR_API_KEY"`,
-    javascript: `const response = await fetch("https://api.pandaprompt.com/v1/prompts/\${prompt.id}", {
+    javascript: `const response = await fetch("https://api.pandaprompt.com/v1/prompts/${prompt.id}", {
   headers: { "Authorization": "Bearer YOUR_API_KEY" }
 });
 const data = await response.json();
-console.log(data.content); // \${prompt.title}`,
+console.log(data.content); // ${prompt.title}`,
     python: `import requests
 
-url = "https://api.pandaprompt.com/v1/prompts/\${prompt.id}"
+url = "https://api.pandaprompt.com/v1/prompts/${prompt.id}"
 headers = {"Authorization": "Bearer YOUR_API_KEY"}
 
 response = requests.get(url, headers=headers)
@@ -52,7 +52,7 @@ print(response.json()["content"])`
               <button 
                 key={lang}
                 onClick={() => setActiveLang(lang)}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg uppercase tracking-wider transition-colors \${activeLang === lang ? 'bg-slate-800 text-white dark:bg-white dark:text-black' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5'}`}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg uppercase tracking-wider transition-colors ${activeLang === lang ? 'bg-slate-800 text-white dark:bg-white dark:text-black' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5'}`}
               >
                 {lang}
               </button>
@@ -75,7 +75,7 @@ print(response.json()["content"])`
         <div>
           <h4 className="font-bold text-sm text-slate-900 dark:text-white mb-2">משתנים דינמיים בפרומפט:</h4>
           <div className="flex flex-wrap gap-2">
-            {prompt.content.match(/\\$\\([^)]+\\)/g)?.map((v, i) => (
+            {prompt.content.match(/\$\([^)]+\)/g)?.map((v, i) => (
               <span key={i} className="px-2 py-1 bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 text-xs font-mono rounded-md border border-slate-200 dark:border-white/10" dir="ltr">
                 {v}
               </span>

@@ -24,14 +24,35 @@ interface Props {
 }
 
 export const WebhookApiHubModal: React.FC<Props> = ({ isOpen, onClose, showToast }) => {
-  const [webhooks, setWebhooks] = useState<WebhookItem[]>([
-    { id: '1', name: 'Slack Alerts Notification', url: 'https://hooks.slack.com/services/T00/B00/XXX', event: 'prompt.updated', status: 'Active' },
-    { id: '2', name: 'CRM Sync Webhook', url: 'https://api.mycompany.com/v1/prompts-sync', event: 'prompt.created', status: 'Active' }
-  ]);
+  const [webhooks, setWebhooks] = useState<WebhookItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('promptvault_webhooks');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
 
-  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([
-    { id: '1', name: 'Production Server Key', key: 'pp_live_9f8374a29b10c83d7e', created: '2026-09-10' }
-  ]);
+  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('promptvault_local_api_keys');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('promptvault_webhooks', JSON.stringify(webhooks));
+    } catch {}
+  }, [webhooks]);
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('promptvault_local_api_keys', JSON.stringify(apiKeys));
+    } catch {}
+  }, [apiKeys]);
 
   const [newWebhookName, setNewWebhookName] = useState('');
   const [newWebhookUrl, setNewWebhookUrl] = useState('');
@@ -89,7 +110,7 @@ export const WebhookApiHubModal: React.FC<Props> = ({ isOpen, onClose, showToast
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="w-full max-w-3xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]"
+          className="w-full max-w-3xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90dvh]"
         >
           {/* Header */}
           <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-violet-600 to-purple-600 text-white">
@@ -99,8 +120,8 @@ export const WebhookApiHubModal: React.FC<Props> = ({ isOpen, onClose, showToast
               </div>
               <div>
                 <h3 className="text-lg font-black tracking-tight flex items-center gap-2">
-                  מרכז אינטגרציות ו-Webhooks (API Hub)
-                  <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full font-normal">Cloud Webhooks</span>
+                  מרכז אינטגרציות ו-Webhooks
+                  <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full font-normal">וובהוקים בענן</span>
                 </h3>
                 <p className="text-xs text-violet-150">ניהול מפתחות API וקישור מערכות חיצוניות באמצעות Webhooks בזמן אמת</p>
               </div>

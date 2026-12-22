@@ -6,10 +6,11 @@ interface Props {
   lastSync: Date | null;
   status?: 'idle' | 'syncing' | 'saved' | 'error' | 'offline';
   error?: boolean;
+  pendingQueueCount?: number;
   onManualSync?: () => void | Promise<void>;
 }
 
-export const SyncStatus: React.FC<Props> = ({ lastSync, status, error, onManualSync }) => {
+export const SyncStatus: React.FC<Props> = ({ lastSync, status, error, pendingQueueCount = 0, onManualSync }) => {
   const { isOnline } = useOnlineStatus();
   const [timeAgo, setTimeAgo] = useState<string>('');
   const [isSpinning, setIsSpinning] = useState(false);
@@ -63,12 +64,13 @@ export const SyncStatus: React.FC<Props> = ({ lastSync, status, error, onManualS
     return (
       <div 
         className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-500/10 dark:bg-amber-950/40 rounded-xl border border-amber-500/30 dark:border-amber-800/50 shadow-xs"
-        title="מצב לא מקוון. השינויים יישמרו מקומית ויסונכרנו בעת חיבור מחדש."
+        title="מצב לא מקוון. השינויים נשמרים בתור מקומי ויסונכרנו אוטומטית בעת חיבור מחדש."
       >
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
           <WifiOff className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-          <span className="truncate font-semibold">אופליין (שמירה מקומית)</span>
+          <span className="truncate font-semibold tabular-nums">
+            {pendingQueueCount > 0 ? `אופליין · ${pendingQueueCount} בתור` : 'אופליין · שמירה מקומית'}
+          </span>
         </div>
         {onManualSync && (
           <button
@@ -96,7 +98,7 @@ export const SyncStatus: React.FC<Props> = ({ lastSync, status, error, onManualS
       >
         <div className="flex items-center gap-2 min-w-0">
           <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-          <div className="flex flex-col min-w-0 text-right">
+          <div className="flex flex-col min-w-0 text-start">
             <span className="font-bold truncate">שגיאת סנכרון</span>
             <span className="text-[10px] text-rose-600 dark:text-rose-400 group-hover:underline">לחץ לניסיון חוזר</span>
           </div>
@@ -114,7 +116,6 @@ export const SyncStatus: React.FC<Props> = ({ lastSync, status, error, onManualS
           <RefreshCw className="w-3.5 h-3.5 text-indigo-500 animate-spin shrink-0" />
           <span className="truncate">מסנכרן עם Firebase...</span>
         </div>
-        <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse shrink-0" />
       </div>
     );
   }
@@ -137,7 +138,7 @@ export const SyncStatus: React.FC<Props> = ({ lastSync, status, error, onManualS
         <div className="relative flex items-center justify-center shrink-0">
           <div className="w-2 h-2 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20" />
         </div>
-        <div className="flex flex-col min-w-0 text-right">
+        <div className="flex flex-col min-w-0 text-start">
           <div className="flex items-center gap-1.5">
             <Cloud className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
             <span className="font-bold text-[11px] text-slate-800 dark:text-slate-200 truncate">

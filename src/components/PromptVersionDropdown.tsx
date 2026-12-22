@@ -16,7 +16,7 @@ export const PromptVersionDropdown: React.FC<Props> = ({ prompt, onUpdatePrompt,
   const allVersions = [
     {
       versionId: 'current',
-      versionName: prompt.currentVersionName || 'גרסה נוכחית (Active)',
+      versionName: prompt.currentVersionName || 'גרסה נוכחית (פעילה)',
       content: prompt.content,
       updatedAt: prompt.updatedAt || new Date().toISOString()
     },
@@ -71,11 +71,11 @@ export const PromptVersionDropdown: React.FC<Props> = ({ prompt, onUpdatePrompt,
               initial={{ opacity: 0, y: 8, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.95 }}
-              className="absolute left-0 mt-2 w-72 bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-2xl shadow-xl py-2 z-50 text-right overflow-hidden"
+              className="absolute end-0 mt-2 w-72 bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-2xl shadow-xl py-2 z-50 text-start overflow-hidden"
             >
               <div className="px-3.5 py-2 border-b border-slate-100 dark:border-white/5 flex items-center justify-between">
-                <span className="text-[11px] font-black text-slate-400 uppercase tracking-wider">היסטוריית סנפשוטים (Snapshots)</span>
-                <span className="text-[10px] bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 px-2 py-0.5 rounded-full font-bold">Firestore Sync</span>
+                <span className="text-[11px] font-black text-slate-400">היסטוריית גרסאות</span>
+                <span className="text-[10px] bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300 px-2 py-0.5 rounded-full font-bold">סנכרון ענן</span>
               </div>
 
               <div className="max-h-60 overflow-y-auto p-1.5 space-y-1">
@@ -85,7 +85,7 @@ export const PromptVersionDropdown: React.FC<Props> = ({ prompt, onUpdatePrompt,
                     <button
                       key={v.versionId || idx}
                       onClick={() => handleSelectVersion(v)}
-                      className={`w-full text-right p-2.5 rounded-xl transition-all flex items-start justify-between gap-2 ${
+                      className={`w-full text-start p-2.5 rounded-xl transition-all flex items-start justify-between gap-2 ${
                         isCurrent 
                           ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-bold border border-indigo-200 dark:border-indigo-900/40' 
                           : 'hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300'

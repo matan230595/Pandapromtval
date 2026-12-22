@@ -1,93 +1,106 @@
 import React from 'react';
-import { BookOpen, Users, Plus, BarChart2, User, Sparkles } from 'lucide-react';
-import { motion } from 'motion/react';
+import { BookOpen, Users, Plus, BarChart2, GitMerge } from 'lucide-react';
+import { Language } from '../../i18n';
 
 interface Props {
   currentView: string;
   setCurrentView: (view: any) => void;
   onOpenNewEditor: () => void;
-  onOpenProfile: () => void;
+  onOpenProfile?: () => void;
+  language?: Language;
 }
 
 export const MobileBottomNav: React.FC<Props> = ({
   currentView,
   setCurrentView,
   onOpenNewEditor,
-  onOpenProfile,
+  language = 'he',
 }) => {
+  const isHe = language !== 'en';
+
+  const tabClass = (active: boolean) =>
+    `relative flex flex-col items-center justify-center flex-1 min-h-[48px] py-1 gap-0.5 transition-colors active:scale-95 ${
+      active
+        ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
+        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
+    }`;
+
   return (
-    <nav 
-      aria-label="ניווט תחתון למובייל"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#121212]/95 backdrop-blur-lg border-t border-slate-200/80 dark:border-white/10 px-2 py-1.5 flex items-center justify-around shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
-      style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+    <nav
+      aria-label={isHe ? 'ניווט תחתון למובייל' : 'Mobile navigation'}
+      className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#101012]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-white/10 px-1.5 pt-1 flex items-center justify-around select-none shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_-6px_rgba(0,0,0,0.45)]"
+      style={{ paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))' }}
     >
-      {/* 1. Library (ספרייה) */}
       <button
         type="button"
         onClick={() => setCurrentView('library')}
-        className={`flex flex-col items-center justify-center flex-1 py-1 transition-all ${
-          currentView === 'library'
-            ? 'text-indigo-600 dark:text-indigo-400 font-bold scale-105'
-            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 font-medium'
-        }`}
+        aria-current={currentView === 'library' ? 'page' : undefined}
+        className={tabClass(currentView === 'library')}
       >
-        <BookOpen className="w-5 h-5 mb-0.5" />
-        <span className="text-[10px] tracking-tight">ספרייה</span>
+        {currentView === 'library' && (
+          <span className="absolute top-0 w-6 h-0.5 rounded-full bg-indigo-600 dark:bg-indigo-400" aria-hidden="true" />
+        )}
+        <BookOpen className="w-5 h-5" />
+        <span className="text-[11px] leading-tight whitespace-nowrap">
+          {isHe ? 'ספרייה' : 'Library'}
+        </span>
       </button>
 
-      {/* 2. Community (קהילה) */}
+      <button
+        type="button"
+        onClick={() => setCurrentView('workflows')}
+        aria-current={currentView === 'workflows' ? 'page' : undefined}
+        className={tabClass(currentView === 'workflows')}
+      >
+        {currentView === 'workflows' && (
+          <span className="absolute top-0 w-6 h-0.5 rounded-full bg-indigo-600 dark:bg-indigo-400" aria-hidden="true" />
+        )}
+        <GitMerge className="w-5 h-5" />
+        <span className="text-[11px] leading-tight whitespace-nowrap">
+          {isHe ? 'שרשראות' : 'Chains'}
+        </span>
+      </button>
+
+      <div className="flex-1 flex items-center justify-center">
+        <button
+          type="button"
+          onClick={onOpenNewEditor}
+          className="w-11 h-10 min-h-[44px] min-w-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white flex items-center justify-center shadow-sm transition-transform"
+          title={isHe ? 'פרומפט חדש' : 'New prompt'}
+          aria-label={isHe ? 'פרומפט חדש' : 'New prompt'}
+        >
+          <Plus className="w-5 h-5 stroke-[2.5]" />
+        </button>
+      </div>
+
       <button
         type="button"
         onClick={() => setCurrentView('community')}
-        className={`flex flex-col items-center justify-center flex-1 py-1 transition-all ${
-          currentView === 'community'
-            ? 'text-indigo-600 dark:text-indigo-400 font-bold scale-105'
-            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 font-medium'
-        }`}
+        aria-current={currentView === 'community' ? 'page' : undefined}
+        className={tabClass(currentView === 'community')}
       >
-        <Users className="w-5 h-5 mb-0.5" />
-        <span className="text-[10px] tracking-tight">קהילה</span>
+        {currentView === 'community' && (
+          <span className="absolute top-0 w-6 h-0.5 rounded-full bg-indigo-600 dark:bg-indigo-400" aria-hidden="true" />
+        )}
+        <Users className="w-5 h-5" />
+        <span className="text-[11px] leading-tight whitespace-nowrap">
+          {isHe ? 'קהילה' : 'Community'}
+        </span>
       </button>
 
-      {/* 3. Center FAB: Create New Prompt (+) */}
-      <div className="flex-1 flex justify-center -mt-5">
-        <motion.button
-          whileTap={{ scale: 0.9 }}
-          type="button"
-          onClick={onOpenNewEditor}
-          className="w-12 h-12 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/30 border-2 border-white dark:border-[#121212] focus:outline-none"
-          title="צור פרומפט חדש"
-        >
-          <Plus className="w-6 h-6 stroke-[2.5]" />
-        </motion.button>
-      </div>
-
-      {/* 4. Dashboard (דשבורד) */}
       <button
         type="button"
         onClick={() => setCurrentView('dashboard')}
-        className={`flex flex-col items-center justify-center flex-1 py-1 transition-all ${
-          currentView === 'dashboard'
-            ? 'text-indigo-600 dark:text-indigo-400 font-bold scale-105'
-            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 font-medium'
-        }`}
+        aria-current={currentView === 'dashboard' ? 'page' : undefined}
+        className={tabClass(currentView === 'dashboard')}
       >
-        <BarChart2 className="w-5 h-5 mb-0.5" />
-        <span className="text-[10px] tracking-tight">דשבורד</span>
-      </button>
-
-      {/* 5. Profile / Account (פרופיל) */}
-      <button
-        type="button"
-        onClick={() => setCurrentView('profile')}
-        className={`flex flex-col items-center justify-center flex-1 py-1 transition-all ${
-          currentView === 'profile'
-            ? 'text-indigo-600 dark:text-indigo-400 font-bold scale-105'
-            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 font-medium'
-        }`}
-      >
-        <User className="w-5 h-5 mb-0.5" />
-        <span className="text-[10px] tracking-tight">פרופיל</span>
+        {currentView === 'dashboard' && (
+          <span className="absolute top-0 w-6 h-0.5 rounded-full bg-indigo-600 dark:bg-indigo-400" aria-hidden="true" />
+        )}
+        <BarChart2 className="w-5 h-5" />
+        <span className="text-[11px] leading-tight whitespace-nowrap">
+          {isHe ? 'דשבורד' : 'Dashboard'}
+        </span>
       </button>
     </nav>
   );

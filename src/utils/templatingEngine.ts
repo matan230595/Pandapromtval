@@ -16,24 +16,44 @@ export interface ExtractedPlaceholder extends CustomPlaceholder {
 }
 
 /**
- * Extracts all placeholders from template text and merges them with user-defined custom placeholders.
+ * Extracts all placeholders from template text and merges them with user-defined custom placeholders and variables.
  */
 export function extractPlaceholders(
   text: string,
-  existingCustomDefs: CustomPlaceholder[] = []
+  existingCustomDefs: CustomPlaceholder[] = [],
+  variables: string[] = []
 ): ExtractedPlaceholder[] {
-  if (!text) return [];
+  if (!text && existingCustomDefs.length === 0 && variables.length === 0) return [];
 
   const defsMap = new Map<string, CustomPlaceholder>();
   existingCustomDefs.forEach(def => {
     defsMap.set(def.name.toLowerCase().trim(), def);
   });
 
+  // Also include defined variables array (e.g. ['{{NAME}}', '{{ROLE}}'] or ['NAME', 'ROLE'])
+  variables.forEach(v => {
+    if (!v) return;
+    const cleanKey = v.replace(/[\{\}\$\(\)\[\]<>]/g, '').trim();
+    if (!cleanKey) return;
+    const lowerKey = cleanKey.toLowerCase();
+    if (!defsMap.has(lowerKey)) {
+      defsMap.set(lowerKey, {
+        id: `ph_var_${lowerKey}`,
+        name: cleanKey,
+        label: formatHumanLabel(cleanKey),
+        type: guessPlaceholderType(cleanKey),
+        defaultValue: '',
+        options: guessDefaultOptions(cleanKey),
+        required: true
+      });
+    }
+  });
+
   const foundPlaceholders = new Map<string, ExtractedPlaceholder>();
   const regex = new RegExp(PLACEHOLDER_REGEX.source, 'g');
   let match: RegExpExecArray | null;
 
-  while ((match = regex.exec(text)) !== null) {
+  while ((match = regex.exec(text || '')) !== null) {
     const rawMatch = match[0];
     let key = '';
     let sourceSyntax: ExtractedPlaceholder['sourceSyntax'] = 'doubleCurly';
@@ -104,7 +124,70 @@ export function extractPlaceholders(
     }
   });
 
+  // Also include any defined variables even if not yet in text
+  variables.forEach(v => {
+    const cleanKey = v.replace(/[\{\}\$\(\)\[\]<>]/g, '').trim();
+    if (!cleanKey) return;
+    const lowerKey = cleanKey.toLowerCase();
+    if (!foundPlaceholders.has(lowerKey)) {
+      foundPlaceholders.set(lowerKey, {
+        id: `ph_var_${lowerKey}`,
+        name: cleanKey,
+        label: formatHumanLabel(cleanKey),
+        type: guessPlaceholderType(cleanKey),
+        defaultValue: '',
+        options: guessDefaultOptions(cleanKey),
+        required: true,
+        sourceSyntax: 'doubleCurly',
+        rawMatch: `{{${cleanKey}}}`
+      });
+    }
+  });
+
   return Array.from(foundPlaceholders.values());
+}
+
+export interface TemplateValidationResult {
+  isValid: boolean;
+  errors: Record<string, string>;
+  missingKeys: string[];
+  missingLabels: string[];
+  placeholders: ExtractedPlaceholder[];
+}
+
+/**
+ * Validates template content by parsing placeholders and checking user-provided values.
+ */
+export function validateTemplateVariables(
+  content: string,
+  values: Record<string, string>,
+  customDefs: CustomPlaceholder[] = [],
+  variables: string[] = []
+): TemplateValidationResult {
+  const placeholders = extractPlaceholders(content, customDefs, variables);
+  const errors: Record<string, string> = {};
+  const missingKeys: string[] = [];
+  const missingLabels: string[] = [];
+
+  placeholders.forEach(ph => {
+    const isRequired = ph.required !== false;
+    const rawVal = values[ph.name] ?? values[ph.name.toLowerCase()];
+    const val = (rawVal || '').trim();
+
+    if (isRequired && !val) {
+      errors[ph.name] = `יש להזין ערך עבור ${ph.label || ph.name}`;
+      missingKeys.push(ph.name);
+      missingLabels.push(ph.label || ph.name);
+    }
+  });
+
+  return {
+    isValid: missingKeys.length === 0,
+    errors,
+    missingKeys,
+    missingLabels,
+    placeholders
+  };
 }
 
 /**

@@ -3,15 +3,19 @@ import {
   X, Copy, Check, Sparkles, Play, SlidersHorizontal, Plus, 
   Trash2, Eye, EyeOff, RotateCcw, BookmarkCheck, FileText, 
   HelpCircle, ArrowRight, CornerDownLeft, Layers, Calendar, 
-  Hash, AlignLeft, ChevronDown
+  Hash, AlignLeft, ChevronDown, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Prompt, CustomPlaceholder } from '../types';
 import { 
   extractPlaceholders, 
   renderTemplateText, 
+  validateTemplateVariables,
   ExtractedPlaceholder 
 } from '../utils/templatingEngine';
+import { apiFetch } from '../utils/api';
+
+import { AiLauncherMenu } from './AiLauncherMenu';
 
 interface Props {
   isOpen: boolean;
@@ -34,6 +38,7 @@ export const PromptTemplateModal: React.FC<Props> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'fill' | 'define'>('fill');
   const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
   const [highlightVariables, setHighlightVariables] = useState(true);
 
@@ -45,10 +50,14 @@ export const PromptTemplateModal: React.FC<Props> = ({
   const [newPhOptions, setNewPhOptions] = useState('');
   const [newPhDesc, setNewPhDesc] = useState('');
 
-  // Extract all placeholders (both in-text and custom definitions)
+  // Extract all placeholders (both in-text, variables array, and custom definitions)
   const placeholders: ExtractedPlaceholder[] = useMemo(() => {
     if (!prompt) return [];
-    return extractPlaceholders(prompt.content || '', prompt.customPlaceholders || []);
+    return extractPlaceholders(
+      prompt.content || '', 
+      prompt.customPlaceholders || [],
+      prompt.variables || []
+    );
   }, [prompt]);
 
   // Load saved default values / presets from localStorage or definitions
@@ -65,9 +74,24 @@ export const PromptTemplateModal: React.FC<Props> = ({
     }
 
     const initialValues: Record<string, string> = {};
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('he-IL');
+    const timeStr = now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+    const dayNames = ['יום ראשון', 'יום שני', 'יום שלישי', 'יום רביעי', 'יום חמישי', 'יום שישי', 'שבת'];
+    const dayStr = dayNames[now.getDay()];
+
     placeholders.forEach(ph => {
+      const upper = ph.name.trim().toUpperCase();
       if (saved[ph.name] !== undefined) {
         initialValues[ph.name] = saved[ph.name];
+      } else if (upper === 'DATE' || upper === 'CURRENT_DATE' || upper === 'תאריך') {
+        initialValues[ph.name] = dateStr;
+      } else if (upper === 'TIME' || upper === 'CURRENT_TIME' || upper === 'שעה') {
+        initialValues[ph.name] = timeStr;
+      } else if (upper === 'DAY_OF_WEEK' || upper === 'DAY' || upper === 'יום') {
+        initialValues[ph.name] = dayStr;
+      } else if (upper === 'PLATFORM' || upper === 'MODEL') {
+        initialValues[ph.name] = prompt.platform || 'ChatGPT';
       } else if (ph.defaultValue) {
         initialValues[ph.name] = ph.defaultValue;
       } else if (ph.type === 'select' && ph.options && ph.options.length > 0) {
@@ -79,6 +103,21 @@ export const PromptTemplateModal: React.FC<Props> = ({
 
     setFormValues(initialValues);
     setCopied(false);
+
+    // Read clipboard if $(CLIPBOARD) is in template
+    if (placeholders.some(p => p.name.trim().toUpperCase() === 'CLIPBOARD') && navigator.clipboard?.readText) {
+      navigator.clipboard.readText().then(clip => {
+        if (clip) {
+          setFormValues(prev => {
+            const next = { ...prev };
+            placeholders.forEach(p => {
+              if (p.name.trim().toUpperCase() === 'CLIPBOARD') next[p.name] = clip;
+            });
+            return next;
+          });
+        }
+      }).catch(() => {});
+    }
   }, [isOpen, prompt, placeholders]);
 
   // Rendered preview text
@@ -96,8 +135,125 @@ export const PromptTemplateModal: React.FC<Props> = ({
 
   if (!isOpen || !prompt) return null;
 
+  const validateForm = (): boolean => {
+    const result = validateTemplateVariables(
+      prompt.content || '',
+      formValues,
+      prompt.customPlaceholders || [],
+      prompt.variables || []
+    );
+
+    setValidationErrors(result.errors);
+    if (!result.isValid) {
+      onShowToast?.(
+        `אנא מלא את כל שדות החובה המסומנים בכוכבית (*): ${result.missingLabels.slice(0, 3).join(', ')}${result.missingLabels.length > 3 ? '...' : ''}`, 
+        'error'
+      );
+      const firstField = result.missingKeys[0];
+      const el = document.getElementById(`template-input-${firstField}`);
+      el?.focus();
+      return false;
+    }
+    return true;
+  };
+
   const handleFieldChange = (name: string, value: string) => {
     setFormValues(prev => ({ ...prev, [name]: value }));
+    if (validationErrors[name]) {
+      setValidationErrors(prev => {
+        const next = { ...prev };
+        delete next[name];
+        return next;
+      });
+    }
+  };
+
+  const [isAiFilling, setIsAiFilling] = useState(false);
+  const [isTestingAi, setIsTestingAi] = useState(false);
+  const [liveOutput, setLiveOutput] = useState<string | null>(null);
+
+  const handleAiSmartFill = async () => {
+    if (!prompt || placeholders.length === 0) return;
+    setIsAiFilling(true);
+    try {
+      const fieldSpecs = placeholders.map(p => `${p.name} (תווית: "${p.label}"${p.description ? `, תיאור: "${p.description}"` : ''}${p.options ? `, אפשרויות: [${p.options.join(', ')}]` : ''})`).join('\n');
+      const systemInstruction = `אתה מהנדס פרומפטים מומחה. תפקידך למלא את כל משתני התבנית בערכים עשירים, מציאותיים, מקצועיים ומותאמים בדיוק להקשר של הפרומפט.
+החזר אך ורק אובייקט JSON תקין שבו כל מפתח הוא שם המשתנה (באנגלית בדיוק כפי שהוגדר) והערך הוא המחרוזת המוצעת. ללא הסברים, ללא markdown וללא תווים נוספים.`;
+
+      const userMessage = `תוכן הפרומפט:
+"""
+${prompt.content}
+"""
+
+משתנים שיש למלא:
+${fieldSpecs}
+
+החזר JSON במבנה:
+{"variable_name": "suggested_value"}`;
+
+      const res = await apiFetch('/api/gemini/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: userMessage,
+          model: 'gemini-4-hydrogen',
+          systemInstruction
+        })
+      });
+
+      if (!res.ok) throw new Error('שגיאה בתקשורת עם ה-AI');
+      const data = await res.json();
+      const rawText = data.reply || data.content || data.text || '{}';
+      const cleanJson = rawText.replace(/```json|```/g, '').trim();
+      const parsed = JSON.parse(cleanJson);
+
+      const updated = { ...formValues };
+      placeholders.forEach(ph => {
+        if (parsed[ph.name] !== undefined) {
+          updated[ph.name] = String(parsed[ph.name]);
+        } else if (parsed[ph.label] !== undefined) {
+          updated[ph.name] = String(parsed[ph.label]);
+        }
+      });
+      setFormValues(updated);
+      setValidationErrors({});
+      onShowToast?.('המשתנים מולאו אוטומטית ע״י AI בהתאם להקשר! ✨', 'success');
+    } catch (e: any) {
+      console.error('Smart AI fill error:', e);
+      onShowToast?.('שגיאה במילוי המשתנים בעזרת AI', 'error');
+    } finally {
+      setIsAiFilling(false);
+    }
+  };
+
+  const handleLiveRunInModal = async () => {
+    if (!validateForm()) return;
+    if (!renderedText.trim()) return;
+    setIsTestingAi(true);
+    setLiveOutput(null);
+    try {
+      const res = await apiFetch('/api/gemini/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: renderedText,
+          model: 'gemini-4-hydrogen',
+          systemInstruction: prompt?.platform ? `אתה מומחה מנוסה ל-${prompt.platform}.` : undefined
+        })
+      });
+
+      if (!res.ok) throw new Error('שגיאה בהרצה');
+      const data = await res.json();
+      const text = data.reply || data.content || data.text || 'לא התקבלה תשובה';
+      setLiveOutput(text);
+      onShowToast?.('הפרומפט רץ בהצלחה ב-AI! ⚡', 'success');
+    } catch (e: any) {
+      console.error(e);
+      setLiveOutput(`שגיאה בהרצה: ${e.message || 'אנא ודא שהחיבור תקין.'}`);
+      onShowToast?.('שגיאה בהרצת הפרומפט', 'error');
+    } finally {
+      setIsTestingAi(false);
+    }
   };
 
   const handleResetDefaults = () => {
@@ -106,6 +262,8 @@ export const PromptTemplateModal: React.FC<Props> = ({
       defaults[ph.name] = ph.defaultValue || (ph.options?.[0] || '');
     });
     setFormValues(defaults);
+    setValidationErrors({});
+    setLiveOutput(null);
     onShowToast?.('שדות התבנית אופסו לברירת המחדל', 'info');
   };
 
@@ -120,6 +278,7 @@ export const PromptTemplateModal: React.FC<Props> = ({
   };
 
   const handleCopyRendered = () => {
+    if (!validateForm()) return;
     if (onComplete) {
       onComplete(renderedText);
     } else {
@@ -134,6 +293,7 @@ export const PromptTemplateModal: React.FC<Props> = ({
   };
 
   const handleSendToSandbox = () => {
+    if (!validateForm()) return;
     if (onTestInSandbox) {
       onTestInSandbox(renderedText);
     } else {
@@ -230,7 +390,7 @@ export const PromptTemplateModal: React.FC<Props> = ({
             initial={{ scale: 0.95, opacity: 0, y: 15 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.95, opacity: 0, y: 15 }}
-            className="bg-white dark:bg-[#121212] rounded-3xl shadow-2xl border border-slate-200 dark:border-white/10 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden text-right"
+            className="bg-white dark:bg-[#121212] rounded-3xl shadow-2xl border border-slate-200 dark:border-white/10 w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden text-start"
             dir="rtl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -285,7 +445,7 @@ export const PromptTemplateModal: React.FC<Props> = ({
 
               <button 
                 onClick={onClose} 
-                className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors mr-2"
+                className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-colors ms-2"
                 title="סגור"
               >
                 <X className="w-5 h-5" />
@@ -317,11 +477,22 @@ export const PromptTemplateModal: React.FC<Props> = ({
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                     {/* Left Column: Form Fields */}
                     <div className="lg:col-span-6 space-y-4">
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-white/5">
+                      <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-white/5 flex-wrap gap-2">
                         <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                           הזן את ערכי השדות
                         </span>
                         <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isAiFilling}
+                            onClick={handleAiSmartFill}
+                            className="flex items-center gap-1.5 px-3 py-1 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold shadow-xs transition-all active:scale-95"
+                            title="מילוי חכם של כל המשתנים בעזרת AI בהתאם להקשר הפרומפט"
+                          >
+                            <Sparkles className={`w-3.5 h-3.5 ${isAiFilling ? 'animate-spin' : 'text-amber-300'}`} />
+                            <span>{isAiFilling ? 'ממלא ב-AI...' : 'מילוי AI חכם ✨'}</span>
+                          </button>
+                          <span className="text-slate-300 dark:text-slate-700">•</span>
                           <button
                             type="button"
                             onClick={handleResetDefaults}
@@ -345,18 +516,33 @@ export const PromptTemplateModal: React.FC<Props> = ({
                       </div>
 
                       {/* Dynamic Form Controls */}
-                      <div className="space-y-3.5 max-h-[55vh] overflow-y-auto pr-1">
+                      <div className="space-y-3.5 max-h-[55vh] overflow-y-auto pe-1">
                         {placeholders.map((ph) => {
                           const val = formValues[ph.name] || '';
+
+                          const hasError = !!validationErrors[ph.name];
+                          const errorBorderClass = hasError 
+                            ? 'border-rose-400 dark:border-rose-500/80 ring-2 ring-rose-500/20 bg-rose-50/20' 
+                            : 'border-slate-200 dark:border-white/10';
 
                           return (
                             <div 
                               key={ph.name} 
-                              className="p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/5 bg-slate-50/50 dark:bg-white/[0.02] hover:border-indigo-200 dark:hover:border-indigo-900/40 transition-colors space-y-1.5"
+                              className={`p-3.5 rounded-2xl border transition-colors space-y-1.5 ${
+                                hasError 
+                                  ? 'border-rose-300 dark:border-rose-900/50 bg-rose-50/30 dark:bg-rose-950/10' 
+                                  : 'border-slate-200/80 dark:border-white/5 bg-slate-50/50 dark:bg-white/[0.02] hover:border-indigo-200 dark:hover:border-indigo-900/40'
+                              }`}
                             >
                               <div className="flex items-center justify-between">
-                                <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                                  {ph.label}
+                                <label 
+                                  htmlFor={`template-input-${ph.name}`}
+                                  className="block text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1"
+                                >
+                                  <span>{ph.label}</span>
+                                  {ph.required && (
+                                    <span className="text-rose-500 text-[11px] font-bold" title="שדה חובה">*</span>
+                                  )}
                                 </label>
                                 <span className="font-mono text-[10px] text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-1.5 py-0.5 rounded">
                                   {`{{${ph.name}}}`}
@@ -373,9 +559,10 @@ export const PromptTemplateModal: React.FC<Props> = ({
                               {ph.type === 'select' && ph.options && ph.options.length > 0 ? (
                                 <div className="relative">
                                   <select
+                                    id={`template-input-${ph.name}`}
                                     value={val}
                                     onChange={(e) => handleFieldChange(ph.name, e.target.value)}
-                                    className="w-full appearance-none bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all pr-8"
+                                    className={`w-full appearance-none bg-white dark:bg-[#1a1a1a] rounded-xl ps-3.5 pe-8 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all ${errorBorderClass}`}
                                   >
                                     {ph.options.map((opt) => (
                                       <option key={opt} value={opt}>
@@ -383,42 +570,53 @@ export const PromptTemplateModal: React.FC<Props> = ({
                                       </option>
                                     ))}
                                   </select>
-                                  <ChevronDown className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <ChevronDown className="w-4 h-4 text-slate-400 absolute end-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                                 </div>
                               ) : ph.type === 'textarea' ? (
                                 <textarea
+                                  id={`template-input-${ph.name}`}
                                   value={val}
                                   onChange={(e) => handleFieldChange(ph.name, e.target.value)}
                                   placeholder={ph.defaultValue || `הזן ${ph.label}...`}
-                                  className="w-full bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all resize-y min-h-[70px]"
+                                  className={`w-full bg-white dark:bg-[#1a1a1a] rounded-xl px-3.5 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all resize-y min-h-[70px] ${errorBorderClass}`}
                                   dir="auto"
                                 />
                               ) : ph.type === 'date' ? (
                                 <div className="relative">
                                   <input
+                                    id={`template-input-${ph.name}`}
                                     type="date"
                                     value={val}
                                     onChange={(e) => handleFieldChange(ph.name, e.target.value)}
-                                    className="w-full bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all"
+                                    className={`w-full bg-white dark:bg-[#1a1a1a] rounded-xl px-3.5 py-2 text-xs text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all ${errorBorderClass}`}
                                   />
                                 </div>
                               ) : ph.type === 'number' ? (
                                 <input
+                                  id={`template-input-${ph.name}`}
                                   type="number"
                                   value={val}
                                   onChange={(e) => handleFieldChange(ph.name, e.target.value)}
                                   placeholder={ph.defaultValue || '0'}
-                                  className="w-full bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all font-mono"
+                                  className={`w-full bg-white dark:bg-[#1a1a1a] rounded-xl px-3.5 py-2 text-xs text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all font-mono ${errorBorderClass}`}
                                 />
                               ) : (
                                 <input
+                                  id={`template-input-${ph.name}`}
                                   type="text"
                                   value={val}
                                   onChange={(e) => handleFieldChange(ph.name, e.target.value)}
                                   placeholder={ph.defaultValue || `הזן ${ph.label}...`}
-                                  className="w-full bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all"
+                                  className={`w-full bg-white dark:bg-[#1a1a1a] rounded-xl px-3.5 py-2 text-xs text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all ${errorBorderClass}`}
                                   dir="auto"
                                 />
+                              )}
+
+                              {hasError && (
+                                <p className="text-[11px] text-rose-500 font-medium flex items-center gap-1 pt-0.5 animate-fadeIn">
+                                  <AlertCircle className="w-3 h-3 shrink-0" />
+                                  <span>{validationErrors[ph.name]}</span>
+                                </p>
                               )}
                             </div>
                           );
@@ -449,9 +647,35 @@ export const PromptTemplateModal: React.FC<Props> = ({
                       </div>
 
                       {/* Rendered Container */}
-                      <div className="flex-1 bg-slate-50 dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-2xl p-4 font-mono text-xs sm:text-sm leading-relaxed text-slate-800 dark:text-slate-200 overflow-y-auto max-h-[50vh] min-h-[300px] whitespace-pre-wrap selection:bg-indigo-200 dark:selection:bg-indigo-900/50">
+                      <div className="flex-1 bg-slate-50 dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-2xl p-4 font-mono text-xs sm:text-sm leading-relaxed text-slate-800 dark:text-slate-200 overflow-y-auto max-h-[35vh] min-h-[200px] whitespace-pre-wrap selection:bg-indigo-200 dark:selection:bg-indigo-900/50">
                         {renderedText}
                       </div>
+
+                      {/* Live AI Test Output (if run inside modal) */}
+                      {liveOutput && (
+                        <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-white/5">
+                          <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+                            <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>תוצאת הרצה חיה (Gemini 1.5 Flash):</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(liveOutput);
+                                onShowToast?.('הפלט הועתק ללוח!', 'success');
+                              }}
+                              className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>העתק תוצאה</span>
+                            </button>
+                          </div>
+                          <div className="p-3.5 rounded-xl bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/40 text-xs font-sans leading-relaxed text-slate-800 dark:text-slate-200 max-h-40 overflow-y-auto whitespace-pre-wrap select-text">
+                            {liveOutput}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )
@@ -634,6 +858,26 @@ export const PromptTemplateModal: React.FC<Props> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                <AiLauncherMenu 
+                  content={renderedText} 
+                  onLaunch={(name) => onShowToast?.(`הפרומפט הממולא הועתק ושוגר ל-${name}!`, 'success')} 
+                />
+
+                <button
+                  type="button"
+                  disabled={isTestingAi}
+                  onClick={handleLiveRunInModal}
+                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 text-white font-bold text-xs transition-all shadow-md shadow-blue-500/20 cursor-pointer active:scale-95"
+                  title="הרץ את הפרומפט הממולא ישירות ב-Gemini"
+                >
+                  {isTestingAi ? (
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5 fill-white" />
+                  )}
+                  <span>{isTestingAi ? 'מריץ...' : 'הרץ עכשיו ב-AI ⚡'}</span>
+                </button>
+
                 {onTestInSandbox && (
                   <button
                     type="button"

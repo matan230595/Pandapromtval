@@ -22,6 +22,15 @@ export default defineConfig(() => {
           orientation: 'portrait-primary',
           start_url: '/',
           scope: '/',
+          share_target: {
+            action: '/',
+            method: 'GET',
+            params: {
+              title: 'intake_title',
+              text: 'intake_text',
+              url: 'intake_url',
+            },
+          },
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -85,6 +94,7 @@ export default defineConfig(() => {
       },
     },
     server: {
+      allowedHosts: true as const,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

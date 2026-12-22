@@ -2,56 +2,72 @@ import { Category } from '../types';
 
 export const DEFAULT_CATEGORIES: Category[] = [
   {
-    id: 'cat-dev',
-    name: 'פיתוח ותוכנה',
+    id: 'cat-writing',
+    name: 'כתיבה ותוכן',
     color: '#3b82f6', // blue
+    icon: 'PenTool',
+    description: 'פרומפטים לכתיבה יוצרת, מאמרים, עריכה לשונית, קופי ותוכן',
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'cat-coding',
+    name: 'קוד ותכנות',
+    color: '#10b981', // emerald
     icon: 'Code2',
-    description: 'פרומפטים לפיתוח קוד, ארכיטקטורה ו-Debugging',
+    description: 'פרומפטים לפיתוח תוכנה, ארכיטקטורה, ניפוי שגיאות, SQL וסקריפטים',
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'cat-art',
+    name: 'אמנות ועיצוב',
+    color: '#ec4899', // pink
+    icon: 'Palette',
+    description: 'יצירת תמונות AI, עיצוב חזותי, אמנות וקונספטים יצירתיים',
     createdAt: new Date().toISOString()
   },
   {
     id: 'cat-marketing',
-    name: 'שיווק ותוכן',
-    color: '#ec4899', // pink
+    name: 'שיווק וצמיחה',
+    color: '#f59e0b', // amber
     icon: 'Megaphone',
-    description: 'קמפיינים, פוסטים לרשתות, בלוגים וקופי',
+    description: 'קמפיינים, פוסטים לרשתות חברתיות, קידום אתרים (SEO) ומשפכי מכירה',
     createdAt: new Date().toISOString()
   },
   {
     id: 'cat-productivity',
     name: 'פרודוקטיביות וניהול',
-    color: '#10b981', // emerald
-    icon: 'CheckSquare',
-    description: 'סיכומי פגישות, תעדוף משימות ותכנון שבועי',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'cat-creative',
-    name: 'עיצוב ומדיה',
     color: '#8b5cf6', // purple
-    icon: 'Palette',
-    description: 'יצירת תמונות (Midjourney/DALL-E), סטוריבורד וקריאייטיב',
+    icon: 'CheckSquare',
+    description: 'סיכומי פגישות, ניהול פרויקטים, תעדוף משימות ואוטומציות',
     createdAt: new Date().toISOString()
   },
   {
     id: 'cat-research',
-    name: 'מחקר ודאטה',
-    color: '#f59e0b', // amber
-    icon: 'Search',
-    description: 'ניתוח נתונים, סקירות שוק והשוואת מידע',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'cat-support',
-    name: 'שירות ותמיכה',
+    name: 'מחקר ונתונים',
     color: '#06b6d4', // cyan
-    icon: 'MessageSquare',
-    description: 'תשובות ללקוחות, מיילים רשמיים ופתרון בעיות',
+    icon: 'Search',
+    description: 'ניתוח נתונים, סקירות שוק, מחקר אקדמי והשוואת מידע',
     createdAt: new Date().toISOString()
   }
 ];
 
+const LEGACY_MIXED_NAMES: Record<string, string> = {
+  'Writing (כתיבה ותוכן)': 'כתיבה ותוכן',
+  'Coding (קוד ותכנות)': 'קוד ותכנות',
+  'Art (אמנות ועיצוב)': 'אמנות ועיצוב',
+  'Marketing (שיווק וצמיחה)': 'שיווק וצמיחה',
+  'Productivity (פרודוקטיביות וניהול)': 'פרודוקטיביות וניהול',
+  'Research (מחקר ודאטה)': 'מחקר ונתונים',
+};
+
 const STORAGE_KEY = 'promptvault_categories';
+
+export function normalizeCategoryLabels(cats: Category[]): Category[] {
+  return cats.map((cat) => {
+    const cleanName = LEGACY_MIXED_NAMES[cat.name];
+    return cleanName ? { ...cat, name: cleanName } : cat;
+  });
+}
 
 export function loadCategories(): Category[] {
   try {
@@ -62,7 +78,12 @@ export function loadCategories(): Category[] {
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      const normalized = normalizeCategoryLabels(parsed);
+      const existingIds = new Set(normalized.map((c: Category) => c.id));
+      const missing = DEFAULT_CATEGORIES.filter(c => !existingIds.has(c.id));
+      const merged = missing.length > 0 ? [...normalized, ...missing] : normalized;
+      saveCategories(merged);
+      return merged;
     }
   } catch (err) {
     console.error('Failed to load categories from localStorage:', err);

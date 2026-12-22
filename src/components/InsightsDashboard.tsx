@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Prompt, PlatformConfig, Folder } from '../types';
+import { Prompt, PlatformConfig, Folder, Category } from '../types';
 import {
   PieChart,
   Pie,
@@ -30,14 +30,20 @@ import { motion } from 'motion/react';
 import { Language } from '../i18n';
 import { analyzeProductiveTimeOfDay } from '../utils/productiveTime';
 import { UsageHistoryLineChart } from './UsageHistoryLineChart';
+import { InsightsDashboardWidget } from './InsightsDashboardWidget';
+import { DailyUsageTrendsChart } from './DailyUsageTrendsChart';
+
+export { InsightsDashboardWidget, DailyUsageTrendsChart };
 
 interface Props {
   prompts: Prompt[];
   platforms: Record<string, PlatformConfig>;
   folders: Folder[];
+  categories?: Category[];
   language?: Language;
   powerSaveMode?: boolean;
   togglePowerSaveMode?: () => void;
+  onSelectPrompt?: (promptId: string) => void;
 }
 
 const MetricCard = ({ title, value, subtitle, icon: Icon, colorClass, delay = 0 }: any) => (
@@ -46,17 +52,17 @@ const MetricCard = ({ title, value, subtitle, icon: Icon, colorClass, delay = 0 
     initial={{ opacity: 0, y: 12 }}
     animate={{ opacity: 1, y: 0 }}
     transition={{ delay, duration: 0.3 }}
-    className="bg-white dark:bg-[#151515] border border-slate-200/70 dark:border-white/5 rounded-2xl p-5 flex flex-col justify-between shadow-xs hover:border-indigo-300 dark:hover:border-indigo-900/50 transition-all"
+    className="bg-white dark:bg-[#151515] border border-slate-200/70 dark:border-white/5 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between shadow-xs hover:border-indigo-300 dark:hover:border-indigo-900/50 transition-all min-w-0"
   >
-    <div className="flex justify-between items-start mb-3">
-      <div className={`p-2.5 rounded-xl ${colorClass}`}>
-        <Icon className="w-5 h-5" />
+    <div className="flex justify-between items-start mb-2.5 sm:mb-3">
+      <div className={`p-2 sm:p-2.5 rounded-xl ${colorClass}`}>
+        <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
       </div>
     </div>
-    <div>
-      <h4 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight mb-0.5">{value}</h4>
-      <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{title}</p>
-      {subtitle && <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">{subtitle}</p>}
+    <div className="min-w-0">
+      <h4 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight mb-0.5 truncate">{value}</h4>
+      <p className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">{title}</p>
+      {subtitle && <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 line-clamp-1">{subtitle}</p>}
     </div>
   </motion.div>
 );
@@ -64,10 +70,12 @@ const MetricCard = ({ title, value, subtitle, icon: Icon, colorClass, delay = 0 
 export const InsightsDashboard: React.FC<Props> = ({ 
   prompts, 
   platforms, 
-  folders, 
+  folders,
+  categories = [],
   language = 'he',
   powerSaveMode = false,
-  togglePowerSaveMode
+  togglePowerSaveMode,
+  onSelectPrompt,
 }) => {
   const [trendChartType, setTrendChartType] = useState<'area' | 'line' | 'bar'>('area');
   const [timeRange, setTimeRange] = useState<'30' | '14' | '7'>('30');
@@ -200,7 +208,7 @@ export const InsightsDashboard: React.FC<Props> = ({
   }, [prompts, platforms]);
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-12" dir="rtl">
+    <div className="max-w-7xl mx-auto space-y-5 sm:space-y-6 pb-28 md:pb-12" dir="rtl">
       {/* Energy Saving Mode Notice */}
       {powerSaveMode && (
         <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-200 shadow-xs">
@@ -267,7 +275,7 @@ export const InsightsDashboard: React.FC<Props> = ({
       </div>
 
       {/* Top Key Metrics Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <MetricCard 
           title="סה״כ פרומפטים" 
           value={prompts.length} 
@@ -302,6 +310,24 @@ export const InsightsDashboard: React.FC<Props> = ({
         />
       </div>
 
+      {/* Category & Platform Usage Frequency Breakdown Widget (Recharts) */}
+      <InsightsDashboardWidget
+        prompts={prompts}
+        platforms={platforms}
+        folders={folders}
+        categories={categories}
+        language={language}
+        powerSaveMode={powerSaveMode}
+        onSelectPrompt={onSelectPrompt}
+      />
+
+      {/* Dedicated 30-Day Daily Prompt Usage Trends Chart (Recharts) */}
+      <DailyUsageTrendsChart
+        prompts={prompts}
+        language={language}
+        powerSaveMode={powerSaveMode}
+      />
+
       {/* Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* 1. Activity Trends Over Time */}
@@ -309,7 +335,7 @@ export const InsightsDashboard: React.FC<Props> = ({
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.25 }}
-          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-5 md:p-6 rounded-3xl flex flex-col shadow-xs"
+          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-4 sm:p-5 md:p-6 rounded-2xl sm:rounded-3xl flex flex-col shadow-xs"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
             <div>
@@ -432,13 +458,13 @@ export const InsightsDashboard: React.FC<Props> = ({
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3 }}
-          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-5 md:p-6 rounded-3xl flex flex-col shadow-xs"
+          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-4 sm:p-5 md:p-6 rounded-2xl sm:rounded-3xl flex flex-col shadow-xs"
         >
-          <div className="flex items-center justify-between mb-4">
-            <div>
+          <div className="flex items-start sm:items-center justify-between gap-2 mb-4">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-indigo-500" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                <Layers className="w-4 h-4 text-indigo-500 shrink-0" />
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                   התפלגות לפי פלטפורמות ומודלים
                 </h3>
               </div>
@@ -447,7 +473,7 @@ export const InsightsDashboard: React.FC<Props> = ({
               </p>
             </div>
 
-            <div className="px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200/60 dark:border-indigo-900/40 text-indigo-700 dark:text-indigo-400 text-xs font-black">
+            <div className="px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200/60 dark:border-indigo-900/40 text-indigo-700 dark:text-indigo-400 text-xs font-black shrink-0 whitespace-nowrap">
               {platformChartData.length} פלטפורמות
             </div>
           </div>
@@ -457,7 +483,7 @@ export const InsightsDashboard: React.FC<Props> = ({
               <BarChart 
                 data={platformChartData} 
                 layout="vertical"
-                margin={{ top: 5, right: 20, left: 35, bottom: 5 }}
+                margin={{ top: 5, right: 12, left: 4, bottom: 5 }}
               >
                 <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(148, 163, 184, 0.15)" />
                 <XAxis type="number" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#94a3b8' }} allowDecimals={false} />
@@ -467,7 +493,7 @@ export const InsightsDashboard: React.FC<Props> = ({
                   axisLine={false} 
                   tickLine={false} 
                   tick={{ fontSize: 11, fill: '#64748b', fontWeight: 600 }}
-                  width={110}
+                  width={84}
                 />
                 <Tooltip 
                   contentStyle={{ 
@@ -495,7 +521,7 @@ export const InsightsDashboard: React.FC<Props> = ({
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.35 }}
-          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-5 md:p-6 rounded-3xl flex flex-col shadow-xs"
+          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-4 sm:p-5 md:p-6 rounded-2xl sm:rounded-3xl flex flex-col shadow-xs"
         >
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
@@ -556,7 +582,7 @@ export const InsightsDashboard: React.FC<Props> = ({
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4 }}
-          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-5 md:p-6 rounded-3xl flex flex-col shadow-xs"
+          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-4 sm:p-5 md:p-6 rounded-2xl sm:rounded-3xl flex flex-col shadow-xs"
         >
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
@@ -606,16 +632,16 @@ export const InsightsDashboard: React.FC<Props> = ({
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.45 }}
-          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-5 md:p-6 rounded-3xl flex flex-col shadow-xs md:col-span-2"
+          className="bg-white dark:bg-[#151515] border border-slate-200/80 dark:border-white/5 p-4 sm:p-5 md:p-6 rounded-2xl sm:rounded-3xl flex flex-col shadow-xs lg:col-span-2"
         >
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-amber-500" />
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                שעות הפעילות והפרודוקטיביות המרכזיות (Most Productive Time of Day)
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                שעות הפעילות והפרודוקטיביות המרכזיות
               </h3>
             </div>
-            <span className="text-xs text-slate-400 font-bold">ניתוח לפי שעות היממה</span>
+            <span className="text-xs text-slate-400 font-bold shrink-0">ניתוח לפי שעות היממה</span>
           </div>
 
           <div className="h-64 w-full min-h-0 mt-4" dir="ltr">
@@ -642,7 +668,7 @@ export const InsightsDashboard: React.FC<Props> = ({
         </motion.div>
 
         {/* 6. Usage History Over Time Line Chart */}
-        <div className="md:col-span-2">
+        <div className="lg:col-span-2">
           <UsageHistoryLineChart prompts={prompts} powerSaveMode={powerSaveMode} />
         </div>
       </div>

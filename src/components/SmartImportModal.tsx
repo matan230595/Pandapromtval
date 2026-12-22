@@ -61,7 +61,7 @@ export const SmartImportModal: React.FC<Props> = ({ onClose, onImport }) => {
 
   return (
     <div className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
-      <div className="bg-white dark:bg-[#111] rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+      <div className="bg-white dark:bg-[#111] rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90dvh]">
         <div className="p-6 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-slate-50/50 dark:bg-white/5">
           <div>
             <h2 className="text-xl font-extrabold text-slate-800 dark:text-white">ייבוא חכם (Smart Import)</h2>

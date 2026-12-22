@@ -36,8 +36,8 @@ export const ABTestingModal: React.FC<Props> = ({
   prompt,
   onShowToast,
 }) => {
-  const [modelA, setModelA] = useState('gemini-3.8-flash');
-  const [modelB, setModelB] = useState('gemini-3.1-pro-preview');
+  const [modelA, setModelA] = useState('gemini-4-hydrogen');
+  const [modelB, setModelB] = useState('gemini-3.1-flash-lite');
   const [tempA, setTempA] = useState(0.4);
   const [tempB, setTempB] = useState(0.8);
   const [isRunning, setIsRunning] = useState(false);
@@ -118,7 +118,7 @@ export const ABTestingModal: React.FC<Props> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: judgePrompt,
-          model: 'gemini-3.8-flash'
+          model: 'gemini-4-hydrogen'
         })
       });
 
@@ -167,7 +167,7 @@ export const ABTestingModal: React.FC<Props> = ({
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}
-          className="relative z-10 w-full max-w-5xl bg-white dark:bg-[#141414] rounded-3xl shadow-2xl border border-slate-200 dark:border-white/10 flex flex-col max-h-[90vh] overflow-hidden"
+          className="relative z-10 w-full max-w-5xl bg-white dark:bg-[#141414] rounded-3xl shadow-2xl border border-slate-200 dark:border-white/10 flex flex-col max-h-[90dvh] overflow-hidden"
         >
           {/* Header */}
           <div className="px-6 py-4 border-b border-slate-100 dark:border-white/5 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-white/[0.02]">
@@ -216,8 +216,8 @@ export const ABTestingModal: React.FC<Props> = ({
                     onChange={(e) => setModelA(e.target.value)}
                     className="w-full text-xs font-bold p-2.5 rounded-xl border border-blue-200 dark:border-blue-800 bg-white dark:bg-[#1a1a1a] text-slate-800 dark:text-slate-200 outline-none"
                   >
-                    <option value="gemini-3.8-flash">⚡ Gemini 1.5 Flash (Default)</option>
-                    <option value="gemini-3.1-pro-preview">🧠 Gemini 1.5 Pro</option>
+                    <option value="gemini-4-hydrogen">🧠 Gemini 4 Hydrogen (מאוזן וחכם)</option>
+                    <option value="gemini-3.1-flash-lite">⚡ Gemini 3.1 Flash-Lite (מהיר וחסכוני)</option>
                   </select>
 
                   <div className="flex items-center justify-between text-xs text-slate-500">
@@ -251,8 +251,8 @@ export const ABTestingModal: React.FC<Props> = ({
                     onChange={(e) => setModelB(e.target.value)}
                     className="w-full text-xs font-bold p-2.5 rounded-xl border border-purple-200 dark:border-purple-800 bg-white dark:bg-[#1a1a1a] text-slate-800 dark:text-slate-200 outline-none"
                   >
-                    <option value="gemini-3.1-pro-preview">🧠 Gemini 1.5 Pro (חשיבה עמוקה)</option>
-                    <option value="gemini-3.8-flash">⚡ Gemini 1.5 Flash</option>
+                    <option value="gemini-3.1-flash-lite">⚡ Gemini 3.1 Flash-Lite (מהיר וחסכוני)</option>
+                    <option value="gemini-4-hydrogen">🧠 Gemini 4 Hydrogen (מאוזן וחכם)</option>
                   </select>
 
                   <div className="flex items-center justify-between text-xs text-slate-500">

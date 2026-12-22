@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { BrandLogo } from './BrandLogo';
 import { UserProfile } from '../types';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db, auth } from '../firebase';
-import { Camera, Save, User as UserIcon, Loader2, Github, Twitter, Globe } from 'lucide-react';
+import { db, auth, loginWithGoogle } from '../firebase';
+import { Camera, Save, User as UserIcon, Loader2, Github, Twitter, Globe, LogIn } from 'lucide-react';
 
 interface Props {
   onShowToast: (message: string, type: 'success'|'error'|'info') => void;
@@ -49,12 +50,13 @@ export const UserProfileView: React.FC<Props> = ({ onShowToast }) => {
       const userRef = doc(db, 'users', auth.currentUser.uid);
       const updatedProfile: UserProfile = {
         uid: auth.currentUser.uid,
-        displayName: profile.displayName || 'Anonymous',
-        photoURL: photoPreview || undefined,
-        bio: profile.bio || '',
+        displayName: (profile.displayName || 'Anonymous').slice(0, 120),
+        ...(photoPreview ? { photoURL: photoPreview } : {}),
+        bio: (profile.bio || '').slice(0, 1000),
         socialLinks: profile.socialLinks || {},
         followers: profile.followers || [],
-        following: profile.following || []
+        following: profile.following || [],
+        updatedAt: new Date().toISOString()
       };
       await setDoc(userRef, updatedProfile, { merge: true });
       onShowToast('הפרופיל נשמר בהצלחה', 'success');
@@ -88,33 +90,51 @@ export const UserProfileView: React.FC<Props> = ({ onShowToast }) => {
 
   if (!auth?.currentUser && !isLoading) {
     return (
-      <div className="max-w-2xl mx-auto p-4 sm:p-8" dir="rtl">
-        <div className="bg-white dark:bg-[#111] border border-slate-200 dark:border-white/10 rounded-3xl p-10 text-center shadow-sm">
-          <div className="w-24 h-24 mx-auto mb-6 relative">
-            <img src="/logo.png" alt="Panda Mascot" className="w-full h-full object-contain drop-shadow-md" />
+      <div className="max-w-2xl mx-auto p-3 sm:p-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8" dir="rtl">
+        <div className="bg-white dark:bg-[#111] border border-slate-200 dark:border-white/10 rounded-2xl sm:rounded-3xl p-6 sm:p-10 text-center shadow-sm">
+          <div className="mx-auto mb-5 sm:mb-6 flex justify-center">
+            <BrandLogo size="xl" />
           </div>
-          <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight mb-4">עליך להתחבר כדי לצפות בפרופיל</h2>
-          <p className="text-slate-500 mb-8">התחבר עם Google כדי לשמור את הפרופיל שלך, לשתף פרומפטים עם הקהילה, ולנהל מועדפים.</p>
+          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight mb-3 sm:mb-4">עליך להתחבר כדי לצפות בפרופיל</h2>
+          <p className="text-sm text-slate-500 mb-6">התחבר עם Google כדי לשמור את הפרופיל שלך, לשתף פרומפטים עם הקהילה, ולנהל מועדפים.</p>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await loginWithGoogle();
+                onShowToast('התחברת בהצלחה!', 'success');
+              } catch (err: any) {
+                onShowToast(err?.message || 'שגיאה בהתחברות', 'error');
+              }
+            }}
+            className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md transition-all active:scale-95"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>התחבר באמצעות חשבון Google</span>
+          </button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-2xl mx-auto p-4 sm:p-8" dir="rtl">
-      <div className="bg-white dark:bg-[#111] border border-slate-200 dark:border-white/10 rounded-3xl p-6 sm:p-10 shadow-sm">
-        <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight mb-8">הפרופיל שלי</h2>
+    <div className="max-w-2xl mx-auto p-3 sm:p-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8" dir="rtl">
+      <div className="bg-white dark:bg-[#111] border border-slate-200 dark:border-white/10 rounded-2xl sm:rounded-3xl p-5 sm:p-10 shadow-sm">
+        <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight mb-6 sm:mb-8">הפרופיל שלי</h2>
         
-        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-8 mb-8">
+        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 sm:gap-8 mb-6 sm:mb-8">
           <div className="relative group">
-            <div className="w-32 h-32 rounded-full overflow-hidden bg-slate-100 dark:bg-white/5 border-4 border-white dark:border-[#222] shadow-xl flex items-center justify-center">
+            <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-slate-100 dark:bg-white/5 border-4 border-white dark:border-[#222] shadow-xl flex items-center justify-center">
               {photoPreview ? (
                 <img src={photoPreview} alt="Profile" className="w-full h-full object-cover" />
               ) : (
-                <UserIcon className="w-12 h-12 text-slate-300 dark:text-slate-600" />
+                <UserIcon className="w-10 h-10 sm:w-12 sm:h-12 text-slate-300 dark:text-slate-600" />
               )}
             </div>
-            <label className="absolute bottom-0 right-0 p-3 bg-blue-600 text-white rounded-full shadow-lg cursor-pointer hover:bg-blue-700 transition-transform hover:scale-105 active:scale-95">
+            <label
+              className="absolute bottom-0 end-0 min-w-[44px] min-h-[44px] flex items-center justify-center bg-blue-600 text-white rounded-full shadow-lg cursor-pointer hover:bg-blue-700 transition-transform hover:scale-105 active:scale-95"
+              aria-label="החלף תמונת פרופיל"
+            >
               <Camera className="w-4 h-4" />
               <input type="file" accept="image/*" className="hidden" onChange={handleImageChange} />
             </label>
@@ -134,7 +154,7 @@ export const UserProfileView: React.FC<Props> = ({ onShowToast }) => {
           </div>
         </div>
 
-        <div className="space-y-6">
+        <div className="space-y-5 sm:space-y-6">
           <div>
             <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">ביו (אודות)</label>
             <textarea
@@ -145,8 +165,8 @@ export const UserProfileView: React.FC<Props> = ({ onShowToast }) => {
             />
           </div>
 
-          <div className="space-y-4">
-            <h3 className="font-bold text-slate-900 dark:text-white text-lg border-b border-slate-100 dark:border-white/10 pb-2">קישורים חברתיים</h3>
+          <div className="space-y-3.5 sm:space-y-4">
+            <h3 className="font-bold text-slate-900 dark:text-white text-base sm:text-lg border-b border-slate-100 dark:border-white/10 pb-2">קישורים חברתיים</h3>
             
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/5 flex items-center justify-center text-slate-500 shrink-0">
@@ -156,7 +176,7 @@ export const UserProfileView: React.FC<Props> = ({ onShowToast }) => {
                 type="text"
                 value={profile.socialLinks?.twitter || ''}
                 onChange={e => setProfile({...profile, socialLinks: {...profile.socialLinks, twitter: e.target.value}})}
-                className="flex-1 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500/50 text-slate-900 dark:text-white"
+                className="flex-1 min-w-0 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500/50 text-slate-900 dark:text-white"
                 placeholder="קישור לטוויטר (X)"
                 dir="ltr"
               />
@@ -170,7 +190,7 @@ export const UserProfileView: React.FC<Props> = ({ onShowToast }) => {
                 type="text"
                 value={profile.socialLinks?.github || ''}
                 onChange={e => setProfile({...profile, socialLinks: {...profile.socialLinks, github: e.target.value}})}
-                className="flex-1 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500/50 text-slate-900 dark:text-white"
+                className="flex-1 min-w-0 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500/50 text-slate-900 dark:text-white"
                 placeholder="קישור לגיטהאב"
                 dir="ltr"
               />
@@ -184,7 +204,7 @@ export const UserProfileView: React.FC<Props> = ({ onShowToast }) => {
                 type="url"
                 value={profile.socialLinks?.website || ''}
                 onChange={e => setProfile({...profile, socialLinks: {...profile.socialLinks, website: e.target.value}})}
-                className="flex-1 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500/50 text-slate-900 dark:text-white"
+                className="flex-1 min-w-0 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500/50 text-slate-900 dark:text-white"
                 placeholder="אתר אישי (https://...)"
                 dir="ltr"
               />
@@ -192,11 +212,11 @@ export const UserProfileView: React.FC<Props> = ({ onShowToast }) => {
           </div>
         </div>
 
-        <div className="mt-10 flex justify-end">
+        <div className="mt-8 sm:mt-10 flex justify-end">
           <button
             onClick={handleSave}
             disabled={isSaving}
-            className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 disabled:opacity-50"
+            className="w-full sm:w-auto min-h-[48px] px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isSaving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}
             שמור פרופיל

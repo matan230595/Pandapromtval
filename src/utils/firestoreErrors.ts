@@ -1,25 +1,52 @@
+import { auth } from '../firebase';
+
 export enum OperationType {
   CREATE = 'create',
   READ = 'read',
+  GET = 'get',
+  LIST = 'list',
   UPDATE = 'update',
   DELETE = 'delete',
-  LIST = 'list',
+  WRITE = 'write',
 }
 
 export interface FirestoreErrorInfo {
+  error: string;
   operationType: OperationType;
   path: string | null;
-  message: string;
   code?: string;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): FirestoreErrorInfo {
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
   const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
     operationType,
     path,
-    message: error instanceof Error ? error.message : String(error),
     code: (error as any)?.code,
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
   };
-  console.error(`Firestore Error [${operationType}] on path ${path || 'unknown'}:`, errInfo);
-  return errInfo;
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
 }

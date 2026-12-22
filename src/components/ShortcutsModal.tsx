@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { 
   X, Command, Search, Plus, Sparkles, Save, Play, BookOpen, 
-  QrCode, FileDown, Layers, ArrowRight, CornerDownLeft, Eye, Share2, SlidersHorizontal, Settings, Copy
+  QrCode, FileDown, Layers, ArrowRight, CornerDownLeft, Eye, Share2, SlidersHorizontal, Settings, Copy, GitBranch, Package
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShortcutBinding, formatShortcutKeys } from '../utils/customShortcuts';
@@ -90,9 +90,39 @@ export const ShortcutsModal: React.FC<Props> = ({
         categoryLabel: 'פעולות ליבה ושמירה',
         icon: <Command className="w-4 h-4 text-purple-500" />,
         keys: getKeys('palette', ['Ctrl', 'K']),
-        label: 'Command Palette (תפריט פקודות)',
-        description: 'פתיחת תפריט חיפוש פקודות ופעולות מערכת מהירות',
+        label: 'סרגל פקודות מאוחד (Command Hub)',
+        description: 'חיפוש פרומפטים, תיקיות ו-#תגיות, העתקה מיידית, הפעלת מאמן AI, שרשראות, ערכות נבחרות ומצב פוקוס',
         actionKey: 'palette'
+      },
+      {
+        id: 'ai-coach',
+        category: 'tools',
+        categoryLabel: 'כלים וקיצורים',
+        icon: <Sparkles className="w-4 h-4 text-amber-500" />,
+        keys: ['Ctrl', 'K'],
+        label: 'מאמן פרומפטים AI (רובריקה + Diff)',
+        description: 'אבחון 6 קריטריוני איכות ושכתוב מילה-במילה מול Gemini עם החלה מיידית',
+        actionKey: 'coach'
+      },
+      {
+        id: 'chain-studio',
+        category: 'tools',
+        categoryLabel: 'כלים וקיצורים',
+        icon: <GitBranch className="w-4 h-4 text-emerald-500" />,
+        keys: ['Ctrl', 'K'],
+        label: 'סטודיו שרשראות פרומפטים (Chain Studio)',
+        description: 'הרצת שרשרת שלבים מרובים מקצה-לקצה עם הזרקת משתנים והיסטוריית הרצות',
+        actionKey: 'workflows'
+      },
+      {
+        id: 'community-packs',
+        category: 'tools',
+        categoryLabel: 'כלים וקיצורים',
+        icon: <Package className="w-4 h-4 text-indigo-500" />,
+        keys: ['Ctrl', 'K'],
+        label: 'ערכות פרומפטים נבחרות (Prompt Packs)',
+        description: 'גילוי וייבוא בלחיצה אחת של ערכות פרומפטים מלאות ומעקב אחר יוצרים',
+        actionKey: 'packs'
       },
       {
         id: 'search',
@@ -212,7 +242,7 @@ export const ShortcutsModal: React.FC<Props> = ({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.94, opacity: 0, y: 15 }}
             transition={{ type: "spring", damping: 25, stiffness: 350 }}
-            className="bg-white dark:bg-[#121212] rounded-3xl shadow-2xl border border-slate-200 dark:border-white/10 w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh]"
+            className="bg-white dark:bg-[#121212] rounded-3xl shadow-2xl border border-slate-200 dark:border-white/10 w-full max-w-2xl overflow-hidden flex flex-col max-h-[85dvh]"
             onClick={e => e.stopPropagation()}
             dir="rtl"
           >

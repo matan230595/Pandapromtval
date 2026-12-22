@@ -104,17 +104,18 @@ export const TagCombobox: React.FC<Props> = ({ tags, allTags, onChange, selected
             initial={{ opacity: 0, y: -5 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -5 }}
-            className="absolute z-50 top-full right-0 mt-2 bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-xl shadow-xl overflow-hidden w-64 max-h-80 overflow-y-auto"
+            className="absolute z-50 top-full start-0 mt-2 bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-xl shadow-xl overflow-hidden w-64 max-h-80 overflow-y-auto"
           >
             <div className="p-2 border-b border-slate-100 dark:border-white/5 sticky top-0 bg-white dark:bg-[#1a1a1a] z-10">
               <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                 <input 
-                  type="text" 
+                  type="text"
+                  dir="auto"
                   value={input}
                   onChange={e => setInput(e.target.value)}
                   placeholder="חיפוש תגיות..."
-                  className="w-full bg-slate-50 dark:bg-white/5 rounded-lg pr-9 pl-3 py-2 text-sm outline-none"
+                  className="w-full bg-slate-50 dark:bg-white/5 rounded-lg ps-9 pe-3 py-2 text-sm outline-none"
                 />
               </div>
             </div>
@@ -134,9 +135,10 @@ export const TagCombobox: React.FC<Props> = ({ tags, allTags, onChange, selected
                   <button
                     key={tag}
                     onClick={() => handleSelect(tag)}
-                    className={`w-full text-start px-4 py-2 text-sm transition-colors ${selectedTag === tag ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5'}`}
+                    className={`w-full text-start px-4 py-2 text-sm transition-colors flex items-center gap-2 ${selectedTag === tag ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5'}`}
                   >
-                    {tag}
+                    <span className={`w-2 h-2 rounded-full ${getTagColor(tag).bg} border ${getTagColor(tag).border}`} />
+                    <span>{tag}</span>
                   </button>
                 ));
               }
@@ -149,7 +151,7 @@ export const TagCombobox: React.FC<Props> = ({ tags, allTags, onChange, selected
                     className="w-full text-start px-4 py-2 text-xs font-bold text-slate-500 bg-slate-50/50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-between"
                   >
                     {groupName}
-                    {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                    {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3 rtl-flip" />}
                   </button>
                   <AnimatePresence>
                     {isExpanded && (
@@ -165,7 +167,7 @@ export const TagCombobox: React.FC<Props> = ({ tags, allTags, onChange, selected
                             <button
                               key={tag}
                               onClick={() => handleSelect(tag)}
-                              className={`w-full text-start pr-8 pl-4 py-2 text-sm transition-colors flex items-center gap-2 ${selectedTag === tag ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5'}`}
+                              className={`w-full text-start ps-8 pe-4 py-2 text-sm transition-colors flex items-center gap-2 ${selectedTag === tag ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5'}`}
                             >
                               <span className={`w-1.5 h-1.5 rounded-full ${getTagColor(tag).bg}`} />
                               {childName}
@@ -205,6 +207,7 @@ export const TagCombobox: React.FC<Props> = ({ tags, allTags, onChange, selected
         ))}
         <input
           type="text"
+          dir="auto"
           value={input}
           onChange={(e) => {
             setInput(e.target.value);
@@ -249,9 +252,10 @@ export const TagCombobox: React.FC<Props> = ({ tags, allTags, onChange, selected
                   <button
                     key={tag}
                     onClick={() => handleSelect(tag)}
-                    className="w-full text-start px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors"
+                    className="w-full text-start px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors flex items-center gap-2"
                   >
-                    {tag}
+                    <span className={`w-2 h-2 rounded-full ${getTagColor(tag).bg} border ${getTagColor(tag).border}`} />
+                    <span>{tag}</span>
                   </button>
                 ));
               }
@@ -264,7 +268,7 @@ export const TagCombobox: React.FC<Props> = ({ tags, allTags, onChange, selected
                     className="w-full text-start px-4 py-1.5 text-xs font-bold text-slate-500 bg-slate-50/50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-between"
                   >
                     {groupName}
-                    {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                    {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3 rtl-flip" />}
                   </button>
                   <AnimatePresence>
                     {isExpanded && (
@@ -280,7 +284,7 @@ export const TagCombobox: React.FC<Props> = ({ tags, allTags, onChange, selected
                             <button
                               key={tag}
                               onClick={() => handleSelect(tag)}
-                              className="w-full text-start pr-8 pl-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors flex items-center gap-2"
+                              className="w-full text-start ps-8 pe-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors flex items-center gap-2"
                             >
                               <span className={`w-1.5 h-1.5 rounded-full ${getTagColor(tag).bg}`} />
                               {childName}

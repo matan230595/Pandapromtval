@@ -6,16 +6,26 @@ import { BookOpen, Cloud, CloudOff,
   Settings, Sun, Moon, ChevronRight, Copy, Check, Share2, CopyPlus, 
   Trash2, FolderDown, Edit3, Download, Play, MessageSquare, History, AlignLeft, ArrowDownAZ, Clock, FileText,
   Smartphone, Monitor, ChevronLeft, Sparkles, X, Menu, Command, Wand2, Loader2, HelpCircle, Maximize2, Minimize2, BarChart2, Printer, Star, Terminal
-, Shield, AlertTriangle, Filter, Bot, User as UserIcon, Code2, Beaker, Globe, LayoutGrid, List, Kanban, Clipboard, Link2, Mic, Bell, CalendarClock, Link, Save, RotateCcw, Share, XCircle, LayoutTemplate, GitMerge, Users, ChevronDown, Mail, Camera, Tags, QrCode, SlidersHorizontal, Trophy, Volume2, VolumeX, Database, FolderUp, MoreHorizontal, Layers, Zap, Bookmark } from "lucide-react";
+, Shield, AlertTriangle, Filter, Bot, User as UserIcon, Code2, Beaker, Globe, LayoutGrid, List, Kanban, Clipboard, Link2, Mic, Bell, CalendarClock, Link, Save, RotateCcw, Share, XCircle, LayoutTemplate, GitMerge, Users, ChevronDown, Mail, Camera, Tags, QrCode, SlidersHorizontal, Trophy, Volume2, VolumeX, Database, FolderUp, MoreHorizontal, Layers, Zap, Bookmark, Palette, Calculator, Archive, GitFork, FileSpreadsheet, Focus } from "lucide-react";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import { differenceInDays } from "date-fns";
-import { db, auth, loginWithGoogle, logout } from "./firebase";
-import { collection, doc, setDoc, onSnapshot, deleteDoc } from "firebase/firestore";
+import { db, auth, loginWithGoogle, logout, OperationType, handleFirestoreError, sanitizePromptForFirestore } from "./firebase";
+import { collection, doc, setDoc, onSnapshot, deleteDoc, query, where, limit } from "firebase/firestore";
 import { onAuthStateChanged, User } from "firebase/auth";
-import { Language, getTranslation } from "./i18n";
+import { Language, getTranslation, applyDocumentLocale } from "./i18n";
 import { useBatteryStatus } from "./hooks/useBatteryStatus";
 
-import { Prompt, Folder, PlatformConfig, ChatMessage, Project, PromptVersion, AutomationRule } from "./types";
+import { Prompt, Folder, PlatformConfig, ChatMessage, Project, PromptVersion, AutomationRule, PromptWorkflowStatus } from "./types";
+import { KanbanBoardView } from "./components/KanbanBoardView";
+import { BrandLogo } from "./components/BrandLogo";
+import { MultiTagFilterToolbar } from "./components/MultiTagFilterToolbar";
+import { QuickFillVariablesDrawer, extractPromptVariables } from "./components/QuickFillVariablesDrawer";
+import { createQuickShortShareLink } from "./utils/shareService";
+import {
+  estimatePromptTokenMetrics,
+  exportPromptToJson,
+  exportPromptToMarkdown,
+} from "./utils/promptSingleExport";
 
 import { UserProfileView } from "./components/UserProfileView";
 import { FilterRulesModal } from "./components/FilterRulesModal";
@@ -37,8 +47,11 @@ import { MoveFolderModal } from "./components/MoveFolderModal";
 import { NewFolderModal } from "./components/NewFolderModal";
 import { PromptCardExportModal } from "./components/PromptCardExportModal";
 import { FormattedPromptView } from "./components/FormattedPromptView";
+import { CategoryAndTagBrowser } from "./components/CategoryAndTagBrowser";
+import { VersionHistoryDrawer } from "./components/VersionHistoryDrawer";
 import { ScoreAchievementsModal } from "./components/ScoreAchievementsModal";
 import { getScoreState, recordScoreAction, ScoreState } from "./utils/scoreSystem";
+import { copyTextToClipboard } from "./utils/clipboard";
 
 import { updateDoc } from "firebase/firestore";
 import { getTagColor } from "./utils/colors";
@@ -61,7 +74,21 @@ import { QuickReminderModal } from "./components/QuickReminderModal";
 import { RemindersModal } from "./components/RemindersModal";
 import { SpeedReadingModal } from "./components/SpeedReadingModal";
 import { PromptBookmarks } from "./components/PromptBookmarks";
-import { playReminderChime } from "./utils/notificationSound";
+import {
+  playReminderChime,
+  getReminderSoundPreference,
+  setReminderSoundPreference,
+} from "./utils/notificationSound";
+import {
+  exportEncryptedVaultZip,
+  decryptEncryptedVaultZip,
+  FullVaultBackupPayload,
+} from "./utils/vaultZipExport";
+import {
+  executeOrQueueMutation,
+  getPendingQueueCount,
+  subscribeOfflineQueue,
+} from "./utils/offlineSyncQueue";
 
 import Editor from 'react-simple-code-editor';
 import Prism from 'prismjs';
@@ -71,15 +98,17 @@ import html2pdf from 'html2pdf.js';
 
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { TelegramBotSettingsView, IntakeInboxItem } from "./components/TelegramBotSettingsView";
 import { EnterpriseSuiteModal } from "./components/EnterpriseSuiteModal";
 import { DeepAiDiagnosticSuite } from "./components/DeepAiDiagnosticSuite";
 import { PromptChainBuilderModal } from "./components/PromptChainBuilderModal";
 import { AutoTagModal } from "./components/AutoTagModal";
-import { loadCustomShortcuts, matchesShortcut, ShortcutBinding } from "./utils/customShortcuts";
+import { loadCustomShortcuts, saveCustomShortcuts, matchesShortcut, ShortcutBinding } from "./utils/customShortcuts";
 import { PromptGeneratorModal } from "./components/PromptGeneratorModal";
 import { SyncStatus } from "./components/SyncStatus";
 import { BulkTagModal } from "./components/BulkTagModal";
 import { BulkRenameModal } from "./components/BulkRenameModal";
+import { BulkTagRenameModal } from "./components/BulkTagRenameModal";
 import { EmptyState } from "./components/EmptyStates";
 import { RTLTestResults } from './components/RTLTestResults';
 import { ComparePromptsView } from './components/ComparePromptsView';
@@ -93,13 +122,34 @@ import { SharePromptModal } from './components/SharePromptModal';
 import { RecommendationsSection } from './components/RecommendationsSection';
 import { PromptTemplateModal } from './components/PromptTemplateModal';
 import { OnboardingTourModal } from './components/OnboardingTourModal';
+import { TagColorPickerModal } from './components/TagColorPickerModal';
+import { DeveloperCodeModal } from './components/DeveloperCodeModal';
+import { PromptPlaybooksModal } from './components/PromptPlaybooksModal';
+import { PromptRemixModal } from './components/PromptRemixModal';
+import { PromptVersionDiffModal } from './components/PromptVersionDiffModal';
+import { calculatePromptReadability, getReadabilityBadgeStyle } from './utils/readability';
 import { extractPlaceholders } from './utils/templatingEngine';
+import { searchAndFilterPrompts, SearchMatchField } from './utils/searchEngine';
 
-const CommunityView = React.lazy(() => import("./components/CommunityView.tsx").then(module => ({ default: module.CommunityView })));
-const DashboardView = React.lazy(() => import("./components/DashboardView.tsx").then(module => ({ default: module.DashboardView })));
-const InsightsDashboard = React.lazy(() => import("./components/InsightsDashboard.tsx").then(module => ({ default: module.InsightsDashboard })));
-const TemplatesGallery = React.lazy(() => import("./components/TemplatesGallery.tsx").then(module => ({ default: module.TemplatesGallery })));
-const VisualWorkflow = React.lazy(() => import("./components/VisualWorkflow.tsx").then(module => ({ default: module.VisualWorkflow })));
+import { CommunityView } from "./components/CommunityView";
+import { DashboardView } from "./components/DashboardView";
+import { InsightsDashboard } from "./components/InsightsDashboard";
+import { TemplatesGallery } from "./components/TemplatesGallery";
+import { VisualWorkflow } from "./components/VisualWorkflow";
+import { PromptOptimizerModal } from "./components/PromptOptimizerModal";
+import { CuratedPromptPack } from "./types";
+import { PromptCalendarView } from "./components/PromptCalendarView";
+import { PromptVault3DScene } from "./components/three/PromptVault3DScene";
+import { ArchitectureAndI18nHub } from "./components/ArchitectureAndI18nHub";
+import { BatchExportPdfModal } from './components/BatchExportPdfModal';
+import { AiQualityInsight } from './components/AiQualityInsight';
+import { LazyPromptGrid } from './components/LazyPromptGrid';
+import {
+  ReadAloudControls,
+  ReadAloudSettings,
+  loadReadAloudSettings,
+  saveReadAloudSettings,
+} from './components/ReadAloudControls';
 
 import { EvaluationPanel } from './components/EvaluationPanel';
 
@@ -131,39 +181,59 @@ const PLATFORMS: Record<string, PlatformConfig> = {
 const INITIAL_PROMPTS: Prompt[] = [
   {
     id: "p1",
-    title: "ניתוח ושיפור קוד (Code Review)",
+    title: "ניתוח ושיפור קוד (Coding & Review)",
     content: "אתה מהנדס תוכנה בכיר. נתח את הקוד הבא לפרטי פרטים, חפש באגים, בעיות אבטחה וביצועים, והצע שיפורים עם דוגמאות קוד:\n\n```\n$(CODE)\n```",
     platform: "Gemini",
-    tags: ["פיתוח", "קוד", "Review"],
+    categories: ["cat-coding"],
+    tags: ["Coding", "פיתוח", "קוד", "Review", "ארכיטקטורה"],
     folder: "work",
     favorite: true,
+    type: "code",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     useCount: 12, usageHistory: Array.from({length: 12}, (_, i) => new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString()), projectId: "default", language: "he"
   },
   {
     id: "p2",
-    title: "פוסט שיווקי לרשתות חברתיות",
+    title: "פוסט שיווקי לרשתות חברתיות (Writing & Marketing)",
     content: "כתוב פוסט שיווקי ומרתק עבור רשת $(PLATFORM) בנושא: $(TOPIC).\nקהל היעד: $(AUDIENCE).\nהקפד להשתמש באימוג'ים מתאימים, כותרת שתתפוס את העין, והנעה ברורה לפעולה בסוף.",
     platform: "Claude",
-    tags: ["שיווק", "פוסט", "כתיבה"],
+    categories: ["cat-writing", "cat-marketing"],
+    tags: ["Writing", "שיווק", "פוסט", "כתיבה", "רשתות"],
     folder: "writing",
     favorite: false,
+    type: "text",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     useCount: 5, usageHistory: Array.from({length: 5}, (_, i) => new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString()), projectId: "default", language: "he"
   },
   {
     id: "p3",
-    title: "אופטימיזציה של קורות חיים ל-ATS",
+    title: "אופטימיזציה של קורות חיים ל-ATS (Writing & Productivity)",
     content: "אני מגיש מועמדות למשרת $(ROLE) בחברת $(COMPANY). הנה קורות החיים שלי:\n$(RESUME)\n\nוהנה תיאור המשרה:\n$(JOB_DESCRIPTION)\n\nהתאם את קורות החיים למשרה, הדגש מילות מפתח למערכות ATS, והצע שינויים לשיפור.",
     platform: "ChatGPT",
-    tags: ["קריירה", "קורות חיים", "ATS"],
+    categories: ["cat-writing", "cat-productivity"],
+    tags: ["Writing", "קריירה", "קורות חיים", "ATS"],
     folder: "work",
     favorite: true,
+    type: "text",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     useCount: 8, usageHistory: Array.from({length: 8}, (_, i) => new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString()), projectId: "default", language: "he"
+  },
+  {
+    id: "p4",
+    title: "יצירת פורטרט אמנותי היפר-ריאליסטי (Art & Creative)",
+    content: "cinematic portrait of $(SUBJECT), dramatic studio lighting, rich colors, intricate details, 8k resolution, photorealistic, masterpiece --ar 16:9 --v 6.0",
+    platform: "Midjourney",
+    categories: ["cat-art"],
+    tags: ["Art", "Midjourney", "תמונות", "אמנות", "עיצוב"],
+    folder: "writing",
+    favorite: true,
+    type: "image",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    useCount: 15, usageHistory: Array.from({length: 15}, (_, i) => new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString()), projectId: "default", language: "en"
   }
 ];
 
@@ -187,9 +257,10 @@ const checkPromptValidation = (content: string) => {
 
 function App() {
   const urlParams = new URLSearchParams(window.location.search);
-  const sharedPromptId = urlParams.get('shared');
-  if (sharedPromptId) {
-    return <SharedPromptView promptId={sharedPromptId} />;
+  const sharedLinkId = urlParams.get('s') || urlParams.get('share');
+  const sharedPromptId = urlParams.get('shared') || (urlParams.get('shared_prompt_b64') ? 'b64' : null);
+  if (sharedLinkId || sharedPromptId) {
+    return <SharedPromptView promptId={sharedPromptId} shareId={sharedLinkId} />;
   }
 
   const [user, setUser] = useState<User | null>(null);
@@ -216,13 +287,13 @@ function App() {
   const [autoTagTargetPrompt, setAutoTagTargetPrompt] = useState<Prompt | null>(null);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(() => localStorage.getItem('promptvault_onboarded_v1') !== 'true');
 const [folderSortOrder, setFolderSortOrder] = useState<"alphabetical" | "recent" | "alpha" | "custom" | "uses" | "date">("alphabetical");
+  const [tagForColorPicker, setTagForColorPicker] = useState<string | null>(null);
 const [appLanguage, setAppLanguage] = useState<Language>(() => {
     return (localStorage.getItem("promptvault_lang") as Language) || 'he';
   });
 
   useEffect(() => {
-    document.documentElement.dir = appLanguage === 'he' ? 'rtl' : 'ltr';
-    document.documentElement.lang = appLanguage;
+    applyDocumentLocale(appLanguage);
     localStorage.setItem("promptvault_lang", appLanguage);
   }, [appLanguage]);
 
@@ -231,18 +302,43 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     return (localStorage.getItem("promptvault_theme") as ThemeMode) || 'system';
   });
+
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
+  const [autoTagOnSave, setAutoTagOnSave] = useState<boolean>(() => {
+    const saved = localStorage.getItem("promptvault_auto_tag_on_save");
+    return saved === null ? true : saved === 'true';
+  });
+
+  useEffect(() => {
+    localStorage.setItem("promptvault_auto_tag_on_save", autoTagOnSave ? 'true' : 'false');
+  }, [autoTagOnSave]);
+
+  const [colorTheme, setColorTheme] = useState<string>(() => {
+    return localStorage.getItem("promptvault_color_theme") || 'indigo';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-color-theme', colorTheme);
+    localStorage.setItem("promptvault_color_theme", colorTheme);
+  }, [colorTheme]);
   
   useEffect(() => {
     const applyTheme = () => {
+      const mediaDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      setSystemPrefersDark(mediaDark);
       let isDark = false;
       if (themeMode === 'dark') isDark = true;
       else if (themeMode === 'system') {
-        isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        isDark = mediaDark;
       } else if (themeMode === 'scheduled') {
         const hour = new Date().getHours();
         isDark = hour >= 20 || hour < 7;
       }
       document.documentElement.classList.toggle("dark", isDark);
+      document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
       localStorage.setItem("promptvault_theme", themeMode);
     };
     
@@ -268,21 +364,27 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     if (themeMode === 'dark') return true;
     if (themeMode === 'light') return false;
     if (themeMode === 'system') {
-      return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      return systemPrefersDark;
     }
     if (themeMode === 'scheduled') {
       const h = new Date().getHours();
       return h >= 20 || h < 7;
     }
     return false;
-  }, [themeMode]);
+  }, [themeMode, systemPrefersDark]);
 
   const handleForceToggleTheme = () => {
     const nextMode: ThemeMode = isCurrentlyDark ? 'light' : 'dark';
     setThemeMode(nextMode);
     document.documentElement.classList.toggle("dark", nextMode === 'dark');
+    document.documentElement.style.colorScheme = nextMode === 'dark' ? 'dark' : 'light';
     localStorage.setItem("promptvault_theme", nextMode);
-    showToast(nextMode === 'dark' ? "הופעל מצב כהה בכפייה ידנית" : "הופעל מצב בהיר בכפייה ידנית", "info");
+    showToast(
+      nextMode === 'dark'
+        ? (appLanguage === 'en' ? 'Dark mode enabled' : 'הופעל מצב כהה')
+        : (appLanguage === 'en' ? 'Light mode enabled' : 'הופעל מצב בהיר'),
+      "info"
+    );
   };
   
   
@@ -326,17 +428,33 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
       setInlineEditingId(null);
       return;
     }
-    
+
+    const nextTitle = inlineEditValue.trim();
+    const now = new Date().toISOString();
     setIsSavingInline(true);
+    const updated = prompts.map(p => p.id === id ? { ...p, title: nextTitle, updatedAt: now } : p);
+    setPrompts(updated);
+    localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
+
     if (user) {
-      await updateDoc(doc(db, "users", user.uid, "prompts", id), {
-        title: inlineEditValue.trim()
-      });
-      showToast('שם הפרומפט שונה בהצלחה', 'success');
-    } else {
-      const updated = prompts.map(p => p.id === id ? {...p, title: inlineEditValue.trim()} : p);
-      setPrompts(updated);
-      localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
+      try {
+        const res = await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'prompt',
+          entityId: id,
+          operation: 'patch',
+          payload: { title: nextTitle, updatedAt: now },
+        });
+        showToast(
+          res.queued
+            ? (appLanguage === 'en' ? 'Saved offline — will sync automatically' : 'נשמר במצב לא מקוון — יסונכרן אוטומטית')
+            : (appLanguage === 'en' ? 'Prompt title updated' : 'שם הפרומפט שונה בהצלחה'),
+          res.queued ? 'info' : 'success'
+        );
+      } catch (err) {
+        console.error('Error inline saving prompt:', err);
+        showToast(appLanguage === 'en' ? 'Saved locally (cloud sync retry queued)' : 'נשמר מקומית', 'info');
+      }
     }
     setIsSavingInline(false);
     setInlineEditingId(null);
@@ -344,9 +462,21 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
   const [folders, setFolders] = useState<Folder[]>(INITIAL_FOLDERS);
   
-  const [currentView, setCurrentView] = useState<"dashboard" | "library" | "insights" | "settings" | "profile" | "community" | "templates" | "workflows">("dashboard");
+  const [currentView, setCurrentView] = useState<"dashboard" | "library" | "insights" | "settings" | "profile" | "community" | "templates" | "workflows" | "calendar" | "vault3d" | "architecture" | "telegram">("dashboard");
+  const [pendingIntakeCount, setPendingIntakeCount] = useState<number>(0);
+  const [sharedIntakeText, setSharedIntakeText] = useState<string>("");
+  const autoSavedIntakeIdsRef = useRef<Set<string>>(new Set());
   const [selectedFolder, setSelectedFolder] = useState<string>("all");
   const [isEditing, setIsEditing] = useState(false);
+  const [isBatchExportPdfOpen, setIsBatchExportPdfOpen] = useState(false);
+  const [batchExportFolderId, setBatchExportFolderId] = useState<string | undefined>(undefined);
+  const [batchExportPromptIds, setBatchExportPromptIds] = useState<string[]>([]);
+
+  const handleOpenBatchExport = (folderId?: string, promptIds?: string[]) => {
+    setBatchExportFolderId(folderId);
+    setBatchExportPromptIds(promptIds || (selectedIds.length > 0 ? selectedIds : []));
+    setIsBatchExportPdfOpen(true);
+  };
 
   
 
@@ -355,11 +485,14 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
   const [isReadingMode, setIsReadingMode] = useState(false);
   const [readingFontSize, setReadingFontSize] = useState<'normal' | 'large' | 'xlarge'>('large');
+  const [readingWidth, setReadingWidth] = useState<'wide' | 'narrow'>('wide');
   const [readingScrollProgress, setReadingScrollProgress] = useState(0);
   const [isReadingAloud, setIsReadingAloud] = useState(false);
   const [isDetailMoreMenuOpen, setIsDetailMoreMenuOpen] = useState(false);
   const [isSpeedReadingOpen, setIsSpeedReadingOpen] = useState(false);
   const [isBookmarksDrawerOpen, setIsBookmarksDrawerOpen] = useState(false);
+  const detailPaneRef = useRef<HTMLDivElement>(null);
+  const detailScrollRef = useRef<HTMLDivElement>(null);
 
   const [isScoreModalOpen, setIsScoreModalOpen] = useState(false);
   const [scoreData, setScoreData] = useState<ScoreState>(() => getScoreState());
@@ -373,12 +506,22 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     return () => window.removeEventListener('promptvault_score_updated', handleScoreUpdated);
   }, []);
 
+  const [readAloudSettings, setReadAloudSettings] = useState<ReadAloudSettings>(() =>
+    loadReadAloudSettings()
+  );
+
+  const handleChangeReadAloudSettings = (next: ReadAloudSettings) => {
+    setReadAloudSettings(next);
+    saveReadAloudSettings(next);
+  };
+
   useEffect(() => {
-    if (!isReadingMode && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setIsReadingAloud(false);
-    }
-  }, [isReadingMode]);
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   const handleReadingScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
@@ -409,14 +552,38 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(currentPrompt.content);
     const hasHebrew = /[\u0590-\u05FF]/.test(currentPrompt.content);
-    utterance.lang = hasHebrew ? 'he-IL' : 'en-US';
-    utterance.rate = 1.0;
-    utterance.pitch = 1.0;
+    const resolvedLang =
+      readAloudSettings.language === 'auto'
+        ? hasHebrew
+          ? 'he-IL'
+          : 'en-US'
+        : readAloudSettings.language;
+
+    const voices = window.speechSynthesis.getVoices() || [];
+    const chosenVoice = readAloudSettings.voiceURI
+      ? voices.find((v) => v.voiceURI === readAloudSettings.voiceURI)
+      : voices.find((v) => v.lang.toLowerCase().startsWith(resolvedLang.split('-')[0].toLowerCase()));
+
+    if (chosenVoice) {
+      utterance.voice = chosenVoice;
+      utterance.lang = chosenVoice.lang;
+    } else {
+      utterance.lang = resolvedLang;
+    }
+
+    utterance.rate = readAloudSettings.rate;
+    utterance.pitch = readAloudSettings.pitch;
 
     utterance.onstart = () => {
       setIsReadingAloud(true);
       recordScoreAction('read_aloud');
-      showToast('הקראה קולית מופעלת 🔊', 'info');
+      const voiceLabel = chosenVoice ? chosenVoice.name : utterance.lang;
+      showToast(
+        appLanguage === 'en'
+          ? `Reading aloud (${voiceLabel})`
+          : `הקראה קולית מופעלת (${voiceLabel})`,
+        'info'
+      );
     };
 
     utterance.onend = () => {
@@ -430,7 +597,10 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     window.speechSynthesis.speak(utterance);
   };
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "saved" | "error" | "offline">("idle");
+  const [pendingQueueCount, setPendingQueueCount] = useState<number>(() => getPendingQueueCount());
+  const promptListScrollRef = useRef<HTMLDivElement | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchScope, setSearchScope] = useState<'all' | 'content' | 'title'>('all');
   const [semanticResults, setSemanticResults] = useState<string[] | null>(null);
   const [isSemanticSearching, setIsSemanticSearching] = useState(false);
   const [isMagicSuggesting, setIsMagicSuggesting] = useState(false);
@@ -439,11 +609,14 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
   const [viewMode, setViewMode] = useState<"grid" | "list" | "kanban">("grid");
   const [tagFilter, setTagFilter] = useState("all");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [tagMatchMode, setTagMatchMode] = useState<'AND' | 'OR'>('AND');
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [favoriteOnlyFilter, setFavoriteOnlyFilter] = useState<boolean>(false);
   const [draggingPromptId, setDraggingPromptId] = useState<string | null>(null);
 
-  const [sortOrder, setSortOrder] = useState<"recent" | "alpha" | "created" | "popular" | "custom" | "relevance">("recent");
+  const [sortOrder, setSortOrder] = useState<"recent" | "alpha" | "created" | "popular" | "most_used" | "custom" | "relevance">("recent");
+  const [copiedCardId, setCopiedCardId] = useState<string | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('recentSearches') || '[]'); } catch(e) { return []; }
   });
@@ -451,7 +624,71 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   const [showFilters, setShowFilters] = useState(false);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const [isMobileDetailActionsOpen, setIsMobileDetailActionsOpen] = useState(false);
+  const [isQuickFillDrawerOpen, setIsQuickFillDrawerOpen] = useState(false);
+  const [isDetailExportMenuOpen, setIsDetailExportMenuOpen] = useState(false);
+  const [isLibraryToolsMenuOpen, setIsLibraryToolsMenuOpen] = useState(false);
+  const [isDesktopFiltersOpen, setIsDesktopFiltersOpen] = useState(false);
+  const [isCleanFocusMode, setIsCleanFocusMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('promptvault_clean_focus_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const libraryToolsMenuRef = useRef<HTMLDivElement | null>(null);
+  const detailMoreMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedPromptId, setSelectedPromptId] = useState<string | null>(null);
+
+  const toggleCleanFocusMode = () => {
+    setIsCleanFocusMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('promptvault_clean_focus_mode', String(next));
+      } catch {}
+      showToast(
+        next
+          ? 'מצב מיקוד נקי הופעל — סרגלים וכלים משניים הוסתרו (Alt+F ליציאה)'
+          : 'חזרה למצב עבודה מלא',
+        'info'
+      );
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!isLibraryToolsMenuOpen && !isDetailMoreMenuOpen && !isDetailExportMenuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (isLibraryToolsMenuOpen && libraryToolsMenuRef.current && !libraryToolsMenuRef.current.contains(target)) {
+        setIsLibraryToolsMenuOpen(false);
+      }
+      if (isDetailMoreMenuOpen && detailMoreMenuRef.current && !detailMoreMenuRef.current.contains(target)) {
+        setIsDetailMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isLibraryToolsMenuOpen, isDetailMoreMenuOpen, isDetailExportMenuOpen]);
+
+  // Smooth scroll to prompt details when selecting a prompt card
+  useEffect(() => {
+    if (!selectedPromptId || isEditing || isReadingMode) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = prefersReduced ? 'auto' : 'smooth';
+
+    const rafId = requestAnimationFrame(() => {
+      detailScrollRef.current?.scrollTo({ top: 0, behavior });
+      detailPaneRef.current?.scrollIntoView({
+        behavior,
+        block: 'start',
+        inline: 'nearest',
+      });
+    });
+
+    return () => cancelAnimationFrame(rafId);
+  }, [selectedPromptId, isEditing, isReadingMode]);
   
   const [editingPrompt, setEditingPrompt] = useState<Partial<Prompt> | null>(null);
 
@@ -573,11 +810,18 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
-  const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'shortcuts' | 'backup'>('general');
+  const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'shortcuts' | 'backup' | 'telegram'>('general');
   const [customShortcuts, setCustomShortcuts] = useState<Record<string, ShortcutBinding>>(() => loadCustomShortcuts());
   const customShortcutsRef = useRef(customShortcuts);
   customShortcutsRef.current = customShortcuts;
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [coachTarget, setCoachTarget] = useState<{
+    id?: string;
+    title?: string;
+    content: string;
+    platform?: string;
+  } | null>(null);
+  const [communityInitialTab, setCommunityInitialTab] = useState<'discover' | 'packs' | 'shared_with_me' | 'my_shares'>('discover');
   const [smartVarsText, setSmartVarsText] = useState<string | null>(null);
   const [chainingText, setChainingText] = useState<string | null>(null);
   const [isEnhancing, setIsEnhancing] = useState(false);
@@ -592,6 +836,11 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   const [categories, setCategories] = useState<Category[]>(() => loadCategories());
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isManageCategoriesOpen, setIsManageCategoriesOpen] = useState(false);
+
+  // Detail View Quick Tag / Category Inline Controls
+  const [isAddingDetailTag, setIsAddingDetailTag] = useState(false);
+  const [detailTagInput, setDetailTagInput] = useState("");
+  const [isDetailCategoryMenuOpen, setIsDetailCategoryMenuOpen] = useState(false);
 
   // Tag Colors State & Helpers
   const [tagColors, setTagColors] = useState<Record<string, string>>(() => {
@@ -625,10 +874,11 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   };
 
   const updatePromptField = async (promptId: string, fields: Partial<Prompt>) => {
+    const now = new Date().toISOString();
     setPrompts(prev => {
       const updated = prev.map(p => {
         if (p.id === promptId) {
-          return { ...p, ...fields, updatedAt: new Date().toISOString() };
+          return { ...p, ...fields, updatedAt: now };
         }
         return p;
       });
@@ -637,14 +887,13 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     });
 
     if (user) {
-      const targetPrompt = prompts.find(p => p.id === promptId);
-      if (targetPrompt) {
-        setDoc(doc(db, "users", user.uid, "prompts", promptId), { 
-          ...targetPrompt, 
-          ...fields, 
-          updatedAt: new Date().toISOString() 
-        }, { merge: true }).catch(err => console.error("Error updating prompt field in Firestore:", err));
-      }
+      executeOrQueueMutation({
+        userId: user.uid,
+        entityType: 'prompt',
+        entityId: promptId,
+        operation: 'patch',
+        payload: { ...fields, updatedAt: now },
+      }).catch(err => console.error("Error updating prompt field in Firestore:", err));
     }
   };
 
@@ -677,14 +926,35 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
   const handleSaveCategories = (newCats: Category[]) => {
     setCategories(newCats);
-    saveCategories(newCats);
+    usePromptStore.getState().saveCategoriesList(newCats).catch((err) => {
+      console.error('Failed persisting categories to Firestore:', err);
+    });
+  };
+
+  const handleCreateCategoryByName = (name: string): string => {
+    const clean = name.trim();
+    if (!clean) return '';
+    const existing = categories.find(
+      (c) => c.name.toLowerCase().trim() === clean.toLowerCase()
+    );
+    if (existing) return existing.id;
+    const palette = ['#6366f1', '#10b981', '#8b5cf6', '#0ea5e9', '#f59e0b', '#ec4899'];
+    const newCat: Category = {
+      id: `cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: clean,
+      color: palette[categories.length % palette.length],
+    };
+    const updated = [...categories, newCat];
+    handleSaveCategories(updated);
+    return newCat.id;
   };
 
   const handleSaveReminder = (promptId: string, reminder: PromptReminder | null) => {
+    const now = new Date().toISOString();
     setPrompts(prev => {
       const updated = prev.map(p => {
         if (p.id === promptId) {
-          return { ...p, reminder: reminder || undefined };
+          return { ...p, reminder: reminder || undefined, updatedAt: now };
         }
         return p;
       });
@@ -695,10 +965,18 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     if (user) {
       const targetPrompt = prompts.find(p => p.id === promptId);
       if (targetPrompt) {
-        setDoc(doc(db, "users", user.uid, "prompts", promptId), { 
-          ...targetPrompt, 
-          reminder: reminder || undefined 
-        }, { merge: true }).catch(err => console.error("Error saving reminder to Firestore:", err));
+        const sanitized = sanitizePromptForFirestore({
+          ...targetPrompt,
+          reminder: reminder || undefined,
+          updatedAt: now,
+        });
+        executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'prompt',
+          entityId: promptId,
+          operation: 'upsert',
+          payload: sanitized,
+        }).catch(err => console.error("Error saving reminder to Firestore:", err));
       }
     }
 
@@ -707,32 +985,48 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     }
   };
 
-  // Listen for community comments on user's public prompts
+  // Listen for community comments on the signed-in user's own public prompts (bounded & delta-checked)
   useEffect(() => {
-    if (!auth.currentUser) return;
-    const q = collection(db, 'public_prompts');
-    // For a real app, query by authorId === currentUser.uid
-    // Due to missing indexes possibly, we might just listen to the whole collection and filter, 
-    // but limit to small for safety, or just do a simple snapshot.
-    // For demonstration of the custom toast, let's just create a generic hook that fires when a prompt we own gets a comment increment.
+    const uid = user?.uid;
+    if (!uid) return;
+    const q = query(
+      collection(db, 'public_prompts'),
+      where('authorId', '==', uid),
+      limit(25)
+    );
     let initialLoad = true;
-    const unsub = onSnapshot(q, (snapshot) => {
-      if (initialLoad) {
-        initialLoad = false;
-        return;
-      }
-      snapshot.docChanges().forEach(change => {
-        if (change.type === 'modified') {
+    const commentCounts = new Map<string, number>();
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (initialLoad) {
+          snapshot.docs.forEach((docSnap) => {
+            const d = docSnap.data();
+            commentCounts.set(docSnap.id, typeof d.commentsCount === 'number' ? d.commentsCount : 0);
+          });
+          initialLoad = false;
+          return;
+        }
+        snapshot.docChanges().forEach((change) => {
           const data = change.doc.data();
-          // If the prompt belongs to the current user and comments count increased
-          if (data.authorId === auth.currentUser?.uid) {
+          const nextCount = typeof data.commentsCount === 'number' ? data.commentsCount : 0;
+          const prevCount = commentCounts.get(change.doc.id) ?? 0;
+          if (change.type === 'modified' && nextCount > prevCount) {
             showToast(`מישהו הגיב לפרומפט שלך: "${data.title}"`, 'community');
           }
-        }
-      });
-    });
+          if (change.type === 'removed') {
+            commentCounts.delete(change.doc.id);
+          } else {
+            commentCounts.set(change.doc.id, nextCount);
+          }
+        });
+      },
+      () => {
+        // Ignore transient offline/permission listener errors for non-critical comment notifications
+      }
+    );
     return () => unsub();
-  }, [auth.currentUser]);
+  }, [user?.uid]);
 
   const [moveTargetId, setMoveTargetId] = useState<string | null>(null);
   const [focusedPromptIndex, setFocusedPromptIndex] = useState<number>(-1);
@@ -754,6 +1048,15 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   const [dragOverPromptId, setDragOverPromptId] = useState<string | null>(null);
   const [isGeneratorOpen, setIsGeneratorOpen] = useState(false);
   const [showInlineDiff, setShowInlineDiff] = useState(false);
+
+  // New Features 1-5 Modals State
+  const [isVersionDiffOpen, setIsVersionDiffOpen] = useState(false);
+  const [versionDiffPrompt, setVersionDiffPrompt] = useState<Prompt | null>(null);
+  const [isDeveloperCodeOpen, setIsDeveloperCodeOpen] = useState(false);
+  const [developerCodePrompt, setDeveloperCodePrompt] = useState<Prompt | null>(null);
+  const [isPlaybooksOpen, setIsPlaybooksOpen] = useState(false);
+  const [isRemixOpen, setIsRemixOpen] = useState(false);
+  const [remixTargetPrompt, setRemixTargetPrompt] = useState<Prompt | null>(null);
 
   // Search input ref & Prompt Card Export Modal & Smart Grouping
   const searchRef = useRef<HTMLInputElement>(null);
@@ -832,6 +1135,8 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   const [isBulkOrganizerOpen, setIsBulkOrganizerOpen] = useState(false);
   const [isMetaPromptOpen, setIsMetaPromptOpen] = useState(false);
   const [isBulkTagModalOpen, setIsBulkTagModalOpen] = useState(false);
+  const [isBulkTagRenameOpen, setIsBulkTagRenameOpen] = useState(false);
+  const [bulkTagRenameInitialTag, setBulkTagRenameInitialTag] = useState<string | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [varSuggest, setVarSuggest] = useState({show: false, filter: '', cursorIndex: 0});
@@ -849,12 +1154,16 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
 
   const COMMON_VARS = [
-    { name: 'PLATFORM', desc: 'Choose target AI model or platform', format: 'String' },
-    { name: 'TOPIC', desc: 'The main subject of the prompt', format: 'String' },
-    { name: 'AUDIENCE', desc: 'Who the output is intended for', format: 'String' },
-    { name: 'LANGUAGE', desc: 'Target language of the output', format: 'String' },
-    { name: 'TONE', desc: 'The emotional tone or style', format: 'String' },
-    { name: 'FORMAT', desc: 'Output format (e.g., Markdown, JSON, PDF)', format: 'String' }
+    { name: 'DATE', desc: 'תאריך נוכחי (לדוגמה: ' + new Date().toLocaleDateString('he-IL') + ')', format: 'System / Date', type: 'system' },
+    { name: 'TIME', desc: 'שעה נוכחית (לדוגמה: ' + new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) + ')', format: 'System / Time', type: 'system' },
+    { name: 'DAY_OF_WEEK', desc: 'יום השבוע הנוכחי (לדוגמה: יום ' + ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][new Date().getDay()] + ')', format: 'System / String', type: 'system' },
+    { name: 'CLIPBOARD', desc: 'תוכן לוח הגזירים (Clipboard)', format: 'System / Dynamic', type: 'system' },
+    { name: 'PLATFORM', desc: 'פלטפורמת ה-AI (ChatGPT, Claude...)', format: 'System / Platform', type: 'system' },
+    { name: 'TOPIC', desc: 'נושא הפרומפט המרכזי', format: 'String', type: 'prompt' },
+    { name: 'AUDIENCE', desc: 'קהל היעד של הפלט', format: 'String', type: 'prompt' },
+    { name: 'LANGUAGE', desc: 'שפת הפלט המבוקשת', format: 'String', type: 'prompt' },
+    { name: 'TONE', desc: 'הטון או סגנון הכתיבה', format: 'String', type: 'prompt' },
+    { name: 'FORMAT', desc: 'פורמט הפלט (Markdown, JSON, PDF)', format: 'String', type: 'prompt' }
   ];
 
 
@@ -862,6 +1171,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   
   // History viewing state
   const [showHistory, setShowHistory] = useState(false);
+  const [isVersionDrawerOpen, setIsVersionDrawerOpen] = useState(false);
   const [historyIndex, setHistoryIndex] = useState<number>(0);
   const [historyCompareIndex, setHistoryCompareIndex] = useState<number>(-1);
 
@@ -875,49 +1185,110 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   }, []);
 
   useEffect(() => {
-    const unsubStore = usePromptStore.subscribe((state) => {
+    const syncFromStore = (state: ReturnType<typeof usePromptStore.getState>) => {
       setPrompts(state.prompts);
       setFolders(state.folders);
+      setCategories(state.categories);
       if (state.lastSyncTime) setLastSyncTime(state.lastSyncTime);
       setSyncStatus(state.syncStatus);
-    });
+      setPendingQueueCount(state.pendingQueueCount);
+    };
+    syncFromStore(usePromptStore.getState());
+    const unsubStore = usePromptStore.subscribe(syncFromStore);
     return () => unsubStore();
   }, []);
 
+  // Keep offline queue counter synced & auto-flush with user feedback on reconnect
+  useEffect(() => {
+    const uid = user?.uid;
+    setPendingQueueCount(getPendingQueueCount(uid));
+    const unsubQueue = subscribeOfflineQueue((queue) => {
+      const count = uid ? queue.filter((item) => item.userId === uid).length : queue.length;
+      setPendingQueueCount(count);
+    });
 
-  // Reminders and Notification Service
+    const handleReconnectFlush = async () => {
+      if (!uid) return;
+      const beforeCount = getPendingQueueCount(uid);
+      if (beforeCount === 0) return;
+      const res = await usePromptStore.getState().flushPendingQueue();
+      if (res.syncedCount > 0) {
+        showToast(
+          appLanguage === 'en'
+            ? `Back online — synced ${res.syncedCount} queued ${res.syncedCount === 1 ? 'change' : 'changes'} to Firebase`
+            : `החיבור חזר — ${res.syncedCount} שינויים שהמתינו בתור סונכרנו ל-Firebase`,
+          'success'
+        );
+      }
+    };
+
+    window.addEventListener('online', handleReconnectFlush);
+    return () => {
+      unsubQueue();
+      window.removeEventListener('online', handleReconnectFlush);
+    };
+  }, [user?.uid, appLanguage]);
+
+
+  // Reminders and Notification Service (exact-time Toast + alert sound + direct Open Prompt action)
   useEffect(() => {
     if ("Notification" in window && Notification.permission !== "granted" && Notification.permission !== "denied") {
       Notification.requestPermission();
     }
 
+    const openPromptDirectly = (promptId: string) => {
+      setCurrentView("library");
+      setSelectedPromptId(promptId);
+      setIsEditing(false);
+    };
+
     const checkReminders = () => {
       const now = new Date();
       let updatedAny = false;
+      const notifiedIds: string[] = [];
 
-      prompts.forEach(p => {
+      const nextPrompts = prompts.map(p => {
         // 1. Specific Date & Time Task Reminder
         if (p.reminder && p.reminder.dateTime && !p.reminder.isCompleted && !p.reminder.notified) {
           const remDate = new Date(p.reminder.dateTime);
-          if (remDate <= now) {
+          if (!Number.isNaN(remDate.getTime()) && remDate <= now) {
             playReminderChime();
 
             if ("Notification" in window && Notification.permission === "granted") {
               try {
-                new Notification(`🔔 תזכורת: ${p.title}`, {
+                const notif = new Notification(`תזכורת לפרומפט: ${p.title}`, {
                   body: p.reminder.note || `הגיע הזמן לעבוד על הפרומפט "${p.title}"!`,
                   icon: "/favicon.ico"
                 });
+                notif.onclick = () => {
+                  window.focus();
+                  openPromptDirectly(p.id);
+                };
               } catch (e) {
                 console.warn('Browser notification error:', e);
               }
             }
 
-            showToast(`⏰ תזכורת: ${p.title}${p.reminder.note ? ` - ${p.reminder.note}` : ''}`, 'info');
+            showToast(
+              appLanguage === 'en'
+                ? `Reminder: ${p.title}${p.reminder.note ? ` — ${p.reminder.note}` : ''}`
+                : `תזכורת לפרומפט: ${p.title}${p.reminder.note ? ` — ${p.reminder.note}` : ''}`,
+              'reminder',
+              {
+                label: appLanguage === 'en' ? 'Open Prompt' : 'פתח פרומפט',
+                onClick: () => openPromptDirectly(p.id),
+              }
+            );
 
-            // Mark as notified so we don't repeat every 10s
-            p.reminder.notified = true;
             updatedAny = true;
+            notifiedIds.push(p.id);
+            return {
+              ...p,
+              reminder: {
+                ...p.reminder,
+                notified: true,
+              },
+            };
           }
         }
 
@@ -930,29 +1301,63 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
             notifiedDue = {};
           }
           const dueDate = new Date(p.dueDate);
-          if (dueDate <= now && !notifiedDue[p.id]) {
+          if (!Number.isNaN(dueDate.getTime()) && dueDate <= now && !notifiedDue[p.id]) {
+            playReminderChime();
             if ("Notification" in window && Notification.permission === "granted") {
-              new Notification("תזכורת: פרומפט דורש טיפול", {
-                body: p.title,
-                icon: "/logo.png"
-              });
+              try {
+                const notif = new Notification("תזכורת: פרומפט דורש טיפול", {
+                  body: p.title,
+                  icon: "/favicon.ico"
+                });
+                notif.onclick = () => {
+                  window.focus();
+                  openPromptDirectly(p.id);
+                };
+              } catch (e) {
+                console.warn('Browser notification error:', e);
+              }
             }
+            showToast(
+              appLanguage === 'en' ? `Due reminder: ${p.title}` : `תזכורת מועד יעד: ${p.title}`,
+              'reminder',
+              {
+                label: appLanguage === 'en' ? 'Open Prompt' : 'פתח פרומפט',
+                onClick: () => openPromptDirectly(p.id),
+              }
+            );
             notifiedDue[p.id] = true;
             localStorage.setItem('notified_prompts', JSON.stringify(notifiedDue));
           }
         }
+
+        return p;
       });
 
       if (updatedAny) {
-        setPrompts([...prompts]);
-        localStorage.setItem("promptvault_prompts", JSON.stringify(prompts));
+        setPrompts(nextPrompts);
+        localStorage.setItem("promptvault_prompts", JSON.stringify(nextPrompts));
+        if (user) {
+          notifiedIds.forEach((pid) => {
+            const target = nextPrompts.find((item) => item.id === pid);
+            if (target?.reminder) {
+              executeOrQueueMutation({
+                userId: user.uid,
+                entityType: 'prompt',
+                entityId: pid,
+                operation: 'patch',
+                payload: { reminder: target.reminder },
+              }).catch(() => {});
+            }
+          });
+        }
       }
     };
 
     checkReminders();
-    const interval = setInterval(checkReminders, 10000); // Check every 10s
+    const isPowerSave = typeof document !== 'undefined' && document.documentElement.classList.contains('power-saving-mode');
+    const interval = setInterval(checkReminders, isPowerSave ? 10000 : 2000);
     return () => clearInterval(interval);
-  }, [prompts]);
+  }, [prompts, user, appLanguage]);
 
   const { totalRemindersCount, overdueRemindersCount } = useMemo(() => {
     const now = new Date();
@@ -969,41 +1374,46 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     return { totalRemindersCount: total, overdueRemindersCount: overdue };
   }, [prompts]);
 
-  useEffect(() => {
-    if (user) {
-      const unsubP = onSnapshot(collection(db, "users", user.uid, "prompts"), (snap) => {
-        setPrompts(snap.docs.map(d => d.data() as Prompt));
-          setLastSyncTime(new Date());
-      });
-      const unsubF = onSnapshot(collection(db, "users", user.uid, "folders"), (snap) => {
-        if (!snap.empty) {
-          setFolders(snap.docs.map(d => d.data() as Folder));
-        }
-      });
-      return () => { unsubP(); unsubF(); };
-    } else {
-      const saved = localStorage.getItem("promptvault_prompts");
-      try { 
-        if (saved) { 
-          const parsed = JSON.parse(saved); 
-          setPrompts(parsed.length > 0 ? parsed : INITIAL_PROMPTS); 
-        } else { 
-          setPrompts(INITIAL_PROMPTS); 
-        } 
-      } catch(e) { 
-        setPrompts(INITIAL_PROMPTS); 
-      }
-
-      const savedF = localStorage.getItem("promptvault_folders");
-      try { 
-        if (savedF) setFolders(JSON.parse(savedF) || INITIAL_FOLDERS); 
-      } catch(e) { 
-        setFolders(INITIAL_FOLDERS); 
-      }
-    }
-  }, [user]);
+  // Prompts, folders, categories, and tags realtime sync + offline queue reconciliation
+  // are managed centrally by usePromptStore.bindRealtimeListeners(user).
 
   const allTags = useMemo(() => Array.from(new Set(prompts.flatMap(p => p.tags || []))).filter(Boolean).sort(), [prompts]);
+
+  // Handle PWA Share Target query params (?intake_text=... / ?intake_title=... / ?intake_url=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const sharedTitle = params.get("intake_title") || "";
+    const sharedText = params.get("intake_text") || "";
+    const sharedUrl = params.get("intake_url") || "";
+    const combined = [sharedTitle, sharedText, sharedUrl].filter((s) => s.trim()).join("\n\n");
+    if (combined) {
+      setSharedIntakeText(combined);
+      setCurrentView("telegram");
+      params.delete("intake_title");
+      params.delete("intake_text");
+      params.delete("intake_url");
+      const nextSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", cleanUrl);
+    }
+  }, []);
+
+  // Keep server-side Telegram/Smart-Intake AI synced with user's live folders, categories, and tags
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      apiFetch("/api/telegram/context", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          folders: folders.map((f) => ({ id: f.id, name: f.name })),
+          categories: categories.map((c) => ({ id: c.id, name: c.name, description: c.description })),
+          tags: allTags.slice(0, 100),
+        }),
+      }).catch(() => {});
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [folders, categories, allTags]);
 
   
   
@@ -1068,174 +1478,80 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
       .slice(0, 8);
   }, [prompts]);
 
+  const effectiveSelectedTags = useMemo(() => {
+    const set = new Set<string>(selectedTags);
+    if (tagFilter && tagFilter !== 'all') set.add(tagFilter);
+    return Array.from(set);
+  }, [selectedTags, tagFilter]);
+
+  const handleToggleTagFilter = (tag: string) => {
+    if (tag === 'all') {
+      setSelectedTags([]);
+      setTagFilter('all');
+      return;
+    }
+    const next = effectiveSelectedTags.includes(tag)
+      ? effectiveSelectedTags.filter(t => t !== tag)
+      : [...effectiveSelectedTags, tag];
+    setSelectedTags(next);
+    setTagFilter(next.length === 1 ? next[0] : 'all');
+  };
+
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (selectedFolder.startsWith("type:")) count++;
     if (selectedCategory) count++;
     if (categoryFilter !== "all") count++;
-    if (tagFilter !== "all") count++;
+    if (effectiveSelectedTags.length > 0) count += effectiveSelectedTags.length;
     if (favoriteOnlyFilter) count++;
     if (sortOrder !== "recent") count++;
     return count;
-  }, [selectedFolder, selectedCategory, categoryFilter, tagFilter, favoriteOnlyFilter, sortOrder]);
+  }, [selectedFolder, selectedCategory, categoryFilter, effectiveSelectedTags, favoriteOnlyFilter, sortOrder]);
 
-  const filteredPrompts = useMemo(() => {
-    let list = prompts;
-
-    // 1. Folder / Virtual view filtering
-    if (selectedFolder === "favorites" || selectedFolder === "smart_favorites") {
-      list = list.filter(p => p.favorite && p.folder !== "archive" && p.folder !== "community");
-    } else if (selectedFolder === "recent") {
-      list = [...list].filter(p => p.lastUsedAt);
-    } else if (selectedFolder === "archive") {
-      list = list.filter(p => p.folder === "archive");
-    } else if (selectedFolder === "community") {
-      list = list.filter(p => p.folder === "community");
-    } else if (selectedFolder.startsWith("type:")) {
-      const targetType = selectedFolder.replace("type:", "").trim();
-      list = list.filter(p => {
-        if (p.folder === "archive") return false;
-        const currentType = p.type || 'text';
-        return currentType === targetType;
-      });
-    } else if (selectedFolder.startsWith("smart-tag:")) {
-      const targetTag = selectedFolder.replace("smart-tag:", "").trim();
-      list = list.filter(p => {
-        if (p.folder === "archive") return false;
-        const primaryTag = (p.tags && p.tags.length > 0 && p.tags[0].trim()) ? p.tags[0].trim() : 'ללא תגית';
-        return primaryTag === targetTag;
-      });
-    } else if (selectedFolder !== "all") {
-      list = list.filter(p => p.folder === selectedFolder);
-    } else {
-      list = list.filter(p => p.folder !== "archive" && p.folder !== "community");
-    }
-
-    // 2. Favorite only toggle filter
-    if (favoriteOnlyFilter) {
-      list = list.filter(p => p.favorite);
-    }
-
-    // 3. Category / Platform filter
-    if (selectedCategory) {
-      list = list.filter(p => p.categories && (
-        p.categories.includes(selectedCategory) || 
-        categories.find(c => c.id === selectedCategory)?.name && p.categories.includes(categories.find(c => c.id === selectedCategory)!.name)
-      ));
-    } else if (categoryFilter !== 'all') {
-      const catLower = categoryFilter.toLowerCase();
-      list = list.filter(p => 
-        (p.platform && p.platform.toLowerCase() === catLower) ||
-        (p.topic && p.topic.toLowerCase() === catLower) ||
-        (p.categories && p.categories.some(c => 
-          c.toLowerCase() === catLower || 
-          categories.find(cat => cat.id === c)?.name.toLowerCase() === catLower
-        ))
-      );
-    }
-
-    // 4. Tag filter
-    if (tagFilter !== 'all') {
-      list = list.filter(p => p.tags && p.tags.includes(tagFilter));
-    }
-
-    // 5. Semantic search or Keywords search
+  const { filteredPrompts, searchScoreMap } = useMemo(() => {
     if (semanticResults !== null) {
-      const idMap = new Map();
+      const idMap = new Map<string, number>();
       semanticResults.forEach((id, idx) => idMap.set(id, idx));
-      list = list.filter(p => idMap.has(p.id))
-                 .sort((a, b) => idMap.get(a.id) - idMap.get(b.id));
-    } else if (searchQuery.trim()) {
-      const tokens = searchQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
-      list = list.filter(p => {
-        const title = (p.title || "").toLowerCase();
-        const content = (p.content || "").toLowerCase();
-        const desc = (p.description || "").toLowerCase();
-        const notes = (p.notes || "").toLowerCase();
-        const example = (p.exampleOutput || "").toLowerCase();
-        const platform = (p.platform || "").toLowerCase();
-        const topic = (p.topic || "").toLowerCase();
-        const tags = (p.tags || []).map(t => (t || "").toLowerCase());
-        const promptCategories = (p.categories || []).map(cId => {
-          const cat = categories.find(c => c.id === cId || c.name === cId);
-          return (cat ? `${cat.name} ${cId}` : cId).toLowerCase();
-        });
-
-        return tokens.every(token => {
-          const clean = token.startsWith('#') ? token.slice(1) : token;
-          return (
-            title.includes(clean) ||
-            content.includes(clean) ||
-            desc.includes(clean) ||
-            notes.includes(clean) ||
-            example.includes(clean) ||
-            platform.includes(clean) ||
-            topic.includes(clean) ||
-            tags.some(t => t.includes(clean)) ||
-            promptCategories.some(c => c.includes(clean))
-          );
-        });
-      });
+      const semanticList = prompts
+        .filter(p => idMap.has(p.id))
+        .sort((a, b) => (idMap.get(a.id) ?? 0) - (idMap.get(b.id) ?? 0));
+      return {
+        filteredPrompts: semanticList,
+        searchScoreMap: new Map<string, { score: number; matchedIn: SearchMatchField[] }>(),
+      };
     }
 
-    // 6. Advanced Sorting
-    if (semanticResults === null) {
-      let sorted = [...list];
-      if (sortOrder === 'relevance') {
-        const queryLower = searchQuery.toLowerCase().trim();
-        const scorePrompt = (p: Prompt) => {
-          let score = 0;
-          const title = (p.title || "").toLowerCase();
-          const desc = (p.description || "").toLowerCase();
-          const content = (p.content || "").toLowerCase();
-          const tags = (p.tags || []).map(t => (t || "").toLowerCase());
-          const promptCats = (p.categories || []).map(cId => {
-            const cat = categories.find(c => c.id === cId || c.name === cId);
-            return (cat ? `${cat.name} ${cId}` : cId).toLowerCase();
-          });
-          
-          if (queryLower) {
-            if (title === queryLower) score += 100;
-            else if (title.startsWith(queryLower)) score += 60;
-            else if (title.includes(queryLower)) score += 35;
-            
-            if (tags.some(t => t === queryLower)) score += 40;
-            else if (tags.some(t => t.includes(queryLower))) score += 20;
+    const activeCat = selectedCategory || categoryFilter;
+    const scored = searchAndFilterPrompts(prompts, categories, {
+      query: searchQuery,
+      selectedCategory: activeCat,
+      selectedTags: effectiveSelectedTags,
+      tagMatchMode,
+      folderId: selectedFolder,
+      favoriteOnly: favoriteOnlyFilter,
+      searchScope,
+      sortOrder,
+      language: appLanguage === 'en' ? 'en' : 'he',
+    });
 
-            if (promptCats.some(c => c.includes(queryLower))) score += 30;
+    const map = new Map<string, { score: number; matchedIn: SearchMatchField[] }>();
+    scored.forEach(item => map.set(item.prompt.id, { score: item.score, matchedIn: item.matchedIn }));
 
-            if (desc.includes(queryLower)) score += 15;
-            if (content.includes(queryLower)) score += 10;
-          }
-
-          score += Math.min(20, (p.useCount || 0) * 2);
-          if (p.favorite) score += 10;
-
-          return score;
-        };
-        sorted.sort((a, b) => scorePrompt(b) - scorePrompt(a));
-      } else if (sortOrder === 'recent') {
-        sorted.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime());
-      } else if (sortOrder === 'created') {
-        sorted.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-      } else if (sortOrder === 'alpha') {
-        sorted.sort((a, b) => (a.title || "").localeCompare(b.title || "", appLanguage === 'he' ? 'he' : 'en'));
-      } else if (sortOrder === 'popular') {
-        sorted.sort((a, b) => (b.useCount || 0) - (a.useCount || 0));
-      } else if (sortOrder === 'custom') {
-        sorted.sort((a, b) => (a.sortIndex || 0) - (b.sortIndex || 0));
-      }
-      return sorted;
-    }
-
-    return list;
+    return {
+      filteredPrompts: scored.map(item => item.prompt),
+      searchScoreMap: map,
+    };
   }, [
     prompts,
+    categories,
     selectedFolder,
     favoriteOnlyFilter,
+    selectedCategory,
     categoryFilter,
-    tagFilter,
+    effectiveSelectedTags,
+    tagMatchMode,
     searchQuery,
+    searchScope,
     semanticResults,
     sortOrder,
     appLanguage
@@ -1244,12 +1560,36 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
 
   const selectedPrompt = useMemo(() => prompts.find(p => p.id === selectedPromptId), [prompts, selectedPromptId]);
+  const selectedPromptVariables = useMemo(
+    () => extractPromptVariables(selectedPrompt || null),
+    [selectedPrompt]
+  );
+  const selectedPromptMetrics = useMemo(
+    () => estimatePromptTokenMetrics(selectedPrompt?.content || ''),
+    [selectedPrompt?.content]
+  );
 
-  // Reset history index when prompt changes
+  // Reset history index, quick-fill drawer & export menu when prompt changes
   useEffect(() => {
     setHistoryIndex(0);
     setShowHistory(false);
+    setIsQuickFillDrawerOpen(false);
+    setIsDetailExportMenuOpen(false);
   }, [selectedPromptId]);
+
+  useEffect(() => {
+    if (!isDetailExportMenuOpen) return;
+    const handleClose = () => setIsDetailExportMenuOpen(false);
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsDetailExportMenuOpen(false);
+    };
+    window.addEventListener('click', handleClose);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('click', handleClose);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isDetailExportMenuOpen]);
 
     const showToast = (message: string, type: ToastType = 'success', action?: {label: string, onClick: () => void}) => {
     setToast({message, type, action});
@@ -1382,29 +1722,93 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     }
     } // End if(isNew)
 
+    const sanitizedPrompt = sanitizePromptForFirestore(newPrompt);
+
+    // Optimistic local state + localStorage persistence first (always works offline)
+    const updatedLocal = isNew
+      ? [sanitizedPrompt, ...prompts]
+      : prompts.map(p => p.id === sanitizedPrompt.id ? sanitizedPrompt : p);
+    setPrompts(updatedLocal);
+    localStorage.setItem("promptvault_prompts", JSON.stringify(updatedLocal));
+
     if (user) {
-      setSyncStatus("syncing");
-      await setDoc(doc(db, "users", user.uid, "prompts", newPrompt.id), newPrompt);
-      setSyncStatus("saved");
-      setTimeout(() => setSyncStatus("idle"), 2000);
-    } else {
-      const updated = isNew ? [newPrompt, ...prompts] : prompts.map(p => p.id === newPrompt.id ? newPrompt : p);
-      setPrompts(updated);
-      localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
+      const promptPath = `users/${user.uid}/prompts/${sanitizedPrompt.id}`;
+      setSyncStatus(navigator.onLine ? "syncing" : "offline");
+      try {
+        const res = await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'prompt',
+          entityId: sanitizedPrompt.id,
+          operation: 'upsert',
+          payload: sanitizedPrompt,
+        });
+        if (res.queued) {
+          setSyncStatus("offline");
+          showToast(
+            appLanguage === 'en'
+              ? 'Saved locally — queued for automatic Firebase sync when online'
+              : 'נשמר מקומית — נוסף לתור ויסונכרן אוטומטית ל-Firebase כשהרשת תחזור',
+            'info'
+          );
+        } else {
+          setSyncStatus("saved");
+          setTimeout(() => setSyncStatus("idle"), 2000);
+        }
+      } catch (error) {
+        setSyncStatus("idle");
+        handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, promptPath);
+      }
     }
     
     setIsEditing(false);
-    setSelectedPromptId(newPrompt.id);
+    setSelectedPromptId(sanitizedPrompt.id);
+    // Keep normalized user tags subcollection synchronized with prompt tags & usage counts
+    usePromptStore.getState().syncTagsFromPrompts(updatedLocal).catch((err) => {
+      console.error('Failed syncing tags to Firestore:', err);
+    });
     const scoreResult = recordScoreAction('save_prompt', prompts.length + (isNew ? 1 : 0));
     if (scoreResult.unlockedAchievements.length > 0) {
       showToast(scoreResult.message, 'success');
     }
+
+    // Fallback AI tag & category suggestion if a new prompt was saved directly (e.g. via shortcut or quick-create) without tags/categories
+    if (
+      isNew &&
+      autoTagOnSave &&
+      (sanitizedPrompt.content || '').trim().length >= 12 &&
+      (sanitizedPrompt.tags || []).length === 0 &&
+      (sanitizedPrompt.categories || []).length === 0
+    ) {
+      setAutoTagTargetPrompt(sanitizedPrompt);
+      setIsAutoTagOpen(true);
+    }
   };
 
   const handleManualSync = async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showToast(
+        appLanguage === 'en'
+          ? `Offline mode — ${pendingQueueCount} changes queued and ready to sync automatically on reconnect.`
+          : `מצב לא מקוון — ${pendingQueueCount} שינויים ממתינים בתור ויסונכרנו אוטומטית בחזרת הרשת.`,
+        'info'
+      );
+      return;
+    }
     try {
+      const beforeQueue = getPendingQueueCount(user?.uid);
       await usePromptStore.getState().triggerManualSync();
-      showToast(appLanguage === 'en' ? "Synced with Firebase successfully!" : "הסנכרון מול Firebase הושלם בהצלחה!", "success");
+      const afterQueue = getPendingQueueCount(user?.uid);
+      const syncedQueued = Math.max(0, beforeQueue - afterQueue);
+      showToast(
+        syncedQueued > 0
+          ? (appLanguage === 'en'
+              ? `Synced ${syncedQueued} queued changes with Firebase!`
+              : `סונכרנו ${syncedQueued} שינויים מהתור אל Firebase בהצלחה!`)
+          : (appLanguage === 'en'
+              ? "Synced with Firebase successfully!"
+              : "הסנכרון מול Firebase הושלם בהצלחה!"),
+        "success"
+      );
     } catch (e) {
       showToast(appLanguage === 'en' ? "Sync error. Check network connection." : "שגיאה בסנכרון לענן. בדוק את החיבור לרשת.", "error");
     }
@@ -1421,6 +1825,93 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   isReadingModeRef.current = isReadingMode;
   const currentViewRef = useRef(currentView);
   currentViewRef.current = currentView;
+
+  const handleSaveRef = useRef(handleSave);
+  handleSaveRef.current = handleSave;
+
+  // Background auto-sync for Telegram / Mobile Webhook Smart Intake Inbox
+  useEffect(() => {
+    let cancelled = false;
+    const checkInbox = async () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      try {
+        const res = await apiFetch("/api/telegram/inbox");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled) return;
+        const items: IntakeInboxItem[] = Array.isArray(data.items) ? data.items : [];
+        const pendingItems = items.filter((item) => item.status === "pending");
+        setPendingIntakeCount(pendingItems.length);
+
+        if (data.autoSave && pendingItems.length > 0) {
+          let newlySaved = 0;
+          for (const item of pendingItems) {
+            if (autoSavedIntakeIdsRef.current.has(item.id)) continue;
+            autoSavedIntakeIdsRef.current.add(item.id);
+            const p = item.analysis?.prompt;
+            if (!p || !p.content) continue;
+            try {
+              await handleSaveRef.current({
+                title: p.title,
+                content: p.content,
+                description: p.description,
+                summary: p.summary,
+                type: p.type,
+                platform: p.platform,
+                language: p.language,
+                folder: p.folder || "personal",
+                categories: p.categories || [],
+                tags: p.tags || [],
+                variables: p.variables || [],
+                favorite: Boolean(p.favorite),
+                ...(p.type === "image"
+                  ? {
+                      imageModel: p.imageModel,
+                      aspectRatio: p.aspectRatio,
+                      negativePrompt: p.negativePrompt,
+                    }
+                  : {}),
+                ...(p.type === "code"
+                  ? {
+                      codeLanguage: p.codeLanguage,
+                      codeFramework: p.codeFramework,
+                    }
+                  : {}),
+                ...(p.notes ? { notes: p.notes } : {}),
+              });
+              await apiFetch(`/api/telegram/inbox/${encodeURIComponent(item.id)}/ack`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: "saved" }),
+              });
+              newlySaved++;
+            } catch {
+              autoSavedIntakeIdsRef.current.delete(item.id);
+            }
+          }
+          if (newlySaved > 0 && !cancelled) {
+            setPendingIntakeCount((prev) => Math.max(0, prev - newlySaved));
+            showToast(
+              appLanguage === "en"
+                ? `${newlySaved} prompt(s) auto-saved from Telegram/Intake!`
+                : `${newlySaved} פרומפטים נקלטו ונשמרו אוטומטית מהבוט לכספת!`,
+              "success"
+            );
+          }
+        }
+      } catch {
+        // silent background poll
+      }
+    };
+
+    const initialTimer = window.setTimeout(checkInbox, 2500);
+    const interval = window.setInterval(checkInbox, battery.powerSaveMode ? 60000 : 25000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [appLanguage, battery.powerSaveMode]);
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
 
@@ -1442,8 +1933,19 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         setIsShortcutsOpen(false);
         setIsGeneratorOpen(false);
         setIsBulkTagModalOpen(false);
+        setIsBulkTagRenameOpen(false);
         setIsPaletteOpen(false);
         setIsMobileMenuOpen(false);
+        setIsLibraryToolsMenuOpen(false);
+        setIsDetailMoreMenuOpen(false);
+        setIsDetailExportMenuOpen(false);
+      }
+
+      // Alt+F: Toggle Clean Workspace Focus Mode
+      if (!isInput && e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleCleanFocusMode();
+        return;
       }
 
       // Bulk Actions Shortcut: Ctrl+Delete or Cmd+Delete when multiple items selected
@@ -1455,16 +1957,33 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         }
       }
 
-      // Custom Copy Shortcut
+      // Global Quick Copy Shortcut: Copies selected prompt directly to clipboard without entering reading mode
       if (customShortcutsRef.current.copy && matchesShortcut(e, customShortcutsRef.current.copy)) {
         const hasTextSelection = typeof window !== 'undefined' && window.getSelection && window.getSelection()?.toString().length > 0;
         if (isInput && hasTextSelection) {
           // Allow standard copy when text is actively selected inside an input/textarea
-        } else if (selectedPromptRef.current) {
-          e.preventDefault();
-          handleCopy(selectedPromptRef.current.content, selectedPromptRef.current.id);
-          showToast(appLanguage === 'en' ? "Prompt copied! (Shortcut)" : "הפרומפט הועתק ללוח! (קיצור מקשים)", "success");
-          return;
+        } else {
+          const targetPrompt = selectedPromptRef.current || prompts.find(p => p.id === selectedPromptId);
+          if (targetPrompt) {
+            e.preventDefault();
+            handleCopy(targetPrompt.content, targetPrompt.id);
+            showToast(
+              appLanguage === 'en' 
+                ? `Prompt "${targetPrompt.title}" copied! 📋 (No reading mode needed)` 
+                : `תוכן הפרומפט "${targetPrompt.title}" הועתק ללוח! 📋 (ללא צורך במצב קריאה)`, 
+              "success"
+            );
+            return;
+          } else {
+            e.preventDefault();
+            showToast(
+              appLanguage === 'en' 
+                ? "Select a prompt from the list to copy" 
+                : "בחר פרומפט מהרשימה להעתקה מהירה", 
+              "info"
+            );
+            return;
+          }
         }
       }
       
@@ -1654,6 +2173,27 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
       case 'palette':
         setIsPaletteOpen(true);
         break;
+      case 'coach': {
+        const target = selectedPromptRef.current || usePromptStore.getState().prompts[0];
+        if (target) {
+          setCoachTarget({
+            id: target.id,
+            title: target.title,
+            content: target.content,
+            platform: target.platform,
+          });
+        } else {
+          showToast(appLanguage === 'en' ? 'Create a prompt first to launch AI Coach' : 'צור פרומפט ראשון כדי להפעיל את מאמן ה-AI', 'info');
+        }
+        break;
+      }
+      case 'workflows':
+        setCurrentView('workflows');
+        break;
+      case 'packs':
+        setCommunityInitialTab('packs');
+        setCurrentView('community');
+        break;
       case 'search':
         if (isReadingModeRef.current) setIsReadingMode(false);
         if (currentView !== 'library') setCurrentView('library');
@@ -1736,14 +2276,24 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
       sortIndex: index
     }));
     
-    setPrompts(prev => prev.map(p => {
-      const updated = updates.find(u => u.id === p.id);
-      return updated ? updated : p;
-    }));
+    setPrompts(prev => {
+      const next = prev.map(p => {
+        const updated = updates.find(u => u.id === p.id);
+        return updated ? updated : p;
+      });
+      localStorage.setItem("promptvault_prompts", JSON.stringify(next));
+      return next;
+    });
 
     if (auth.currentUser) {
       for (const p of updates) {
-        setDoc(doc(db, "users", auth.currentUser.uid, "prompts", p.id), { sortIndex: p.sortIndex }, { merge: true }).catch(console.error);
+        executeOrQueueMutation({
+          userId: auth.currentUser.uid,
+          entityType: 'prompt',
+          entityId: p.id,
+          operation: 'patch',
+          payload: { sortIndex: p.sortIndex },
+        }).catch(console.error);
       }
     }
   };
@@ -1769,20 +2319,35 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     
     const prompt = prompts.find(p => p.id === promptId);
     if (prompt && prompt.folder !== folderId) {
-      const updated = {...prompt, folder: folderId, updatedAt: new Date().toISOString()};
+      const updated = sanitizePromptForFirestore({ ...prompt, folder: folderId, updatedAt: new Date().toISOString() });
       const newPrompts = prompts.map(p => p.id === promptId ? updated : p);
       setPrompts(newPrompts);
+      localStorage.setItem("promptvault_prompts", JSON.stringify(newPrompts));
       if (user) {
-        await setDoc(doc(db, "users", user.uid, "prompts", promptId), updated);
-        showToast('הועתק וסונכרן בהצלחה', 'success');
-      } else {
-        localStorage.setItem("promptvault_prompts", JSON.stringify(newPrompts));
+        const promptPath = `users/${user.uid}/prompts/${promptId}`;
+        try {
+          const res = await executeOrQueueMutation({
+            userId: user.uid,
+            entityType: 'prompt',
+            entityId: promptId,
+            operation: 'upsert',
+            payload: updated,
+          });
+          showToast(
+            res.queued
+              ? (appLanguage === 'en' ? 'Moved locally — queued for cloud sync' : 'הועבר לתיקייה מקומית — יסונכרן בחזרת הרשת')
+              : (appLanguage === 'en' ? 'Moved and synced successfully' : 'הועבר וסונכרן בהצלחה'),
+            res.queued ? 'info' : 'success'
+          );
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, promptPath);
+        }
       }
     }
   };
 
   const handleDuplicate = async (prompt: Prompt) => {
-    const newPrompt: Prompt = {
+    const newPrompt: Prompt = sanitizePromptForFirestore({
       ...prompt,
       id: (window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : Math.random().toString(36).substring(2) + Date.now().toString(36)),
       title: `${prompt.title} (העתק)`,
@@ -1791,14 +2356,24 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
       history: [{ content: prompt.content, updatedAt: new Date().toISOString() }],
       useCount: 0,
       favorite: false
-    };
+    });
     
     const updated = [newPrompt, ...prompts];
     setPrompts(updated);
+    localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
     if (user) {
-      await setDoc(doc(db, "users", user.uid, "prompts", newPrompt.id), newPrompt);
-    } else {
-      localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
+      const promptPath = `users/${user.uid}/prompts/${newPrompt.id}`;
+      try {
+        await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'prompt',
+          entityId: newPrompt.id,
+          operation: 'upsert',
+          payload: newPrompt,
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, promptPath);
+      }
     }
     
     setPulsingPromptId(newPrompt.id);
@@ -1806,37 +2381,101 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   };
   
   const handleDelete = async (id: string) => {
-    // if (!window.confirm("האם למחוק את הפרומפט?")) return; // Bypassing due to iframe restrictions
-    if (user) {
-      setSyncStatus("syncing");
-      await deleteDoc(doc(db, "users", user.uid, "prompts", id));
-      setSyncStatus("saved");
-      setTimeout(() => setSyncStatus("idle"), 2000);
-    } else {
-      const updated = prompts.filter(p => p.id !== id);
-      setPrompts(updated);
-      localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
-    }
+    const updated = prompts.filter(p => p.id !== id);
+    setPrompts(updated);
+    localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
     if (selectedPromptId === id) setSelectedPromptId(null);
+
+    if (user) {
+      const promptPath = `users/${user.uid}/prompts/${id}`;
+      setSyncStatus(navigator.onLine ? "syncing" : "offline");
+      try {
+        const res = await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'prompt',
+          entityId: id,
+          operation: 'delete',
+        });
+        if (res.queued) {
+          setSyncStatus("offline");
+          showToast(
+            appLanguage === 'en' ? 'Deleted offline — queued for Firebase sync' : 'נמחק מקומית — המחיקה תסונכרן בחזרת הרשת',
+            'info'
+          );
+        } else {
+          setSyncStatus("saved");
+          setTimeout(() => setSyncStatus("idle"), 2000);
+        }
+      } catch (error) {
+        setSyncStatus("idle");
+        handleFirestoreError(error, OperationType.DELETE, promptPath);
+      }
+    }
   };
 
   
   
-  const handleCreateFolder = async (name: string) => {
-    const newFolder = {
+  const handleCreateFolder = async (name: string, color?: string, stayOnCurrentView?: boolean) => {
+    const newFolder: Folder = {
       id: "folder_" + (crypto.randomUUID ? (window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : Math.random().toString(36).substring(2) + Date.now().toString(36)) : Math.random().toString(36).substring(2)),
-      name,
-      createdAt: new Date().toISOString()
+      name: String(name || '').trim().slice(0, 100),
+      color: color || '#4f46e5',
     };
+    const updated = [...folders, newFolder];
+    setFolders(updated);
+    localStorage.setItem("promptvault_folders", JSON.stringify(updated));
     if (user) {
-      await setDoc(doc(db, "users", user.uid, "folders", newFolder.id), newFolder);
-    } else {
-      const updated = [...folders, newFolder];
-      setFolders(updated);
-      localStorage.setItem("promptvault_folders", JSON.stringify(updated));
+      const folderPath = `users/${user.uid}/folders/${newFolder.id}`;
+      try {
+        await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'folder',
+          entityId: newFolder.id,
+          operation: 'upsert',
+          payload: {
+            ...newFolder,
+            createdAt: new Date().toISOString(),
+          },
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, folderPath);
+      }
     }
-    setSelectedFolder(newFolder.id);
-    setCurrentView("library");
+    if (!stayOnCurrentView) {
+      setSelectedFolder(newFolder.id);
+      setCurrentView("library");
+    }
+  };
+
+  const handleUpdateFolderColor = async (folderId: string, color: string) => {
+    const target = folders.find((f) => f.id === folderId);
+    if (!target) return;
+    const updatedFolder: Folder = { ...target, color };
+    const updated = folders.map((f) => (f.id === folderId ? updatedFolder : f));
+    setFolders(updated);
+    localStorage.setItem("promptvault_folders", JSON.stringify(updated));
+
+    if (user) {
+      const folderPath = `users/${user.uid}/folders/${folderId}`;
+      try {
+        await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'folder',
+          entityId: folderId,
+          operation: 'patch',
+          payload: updatedFolder,
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, folderPath);
+      }
+    }
+
+    showToast(
+      appLanguage === 'en'
+        ? `Updated color for "${target.name}"`
+        : `צבע התיקייה "${target.name}" עודכן`,
+      'success'
+    );
   };
 
   
@@ -1874,12 +2513,19 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         });
         const data = await res.json();
         if (data.tags && data.tags.length > 0) {
+          const now = new Date().toISOString();
           if (user) {
-            await updateDoc(doc(db, "users", user.uid, "prompts", p.id), { tags: data.tags, updatedAt: new Date().toISOString() });
+            await executeOrQueueMutation({
+              userId: user.uid,
+              entityType: 'prompt',
+              entityId: p.id,
+              operation: 'patch',
+              payload: { tags: data.tags, updatedAt: now },
+            });
           }
           const idx = updatedPrompts.findIndex(item => item.id === p.id);
           if (idx !== -1) {
-            updatedPrompts[idx] = { ...updatedPrompts[idx], tags: data.tags, updatedAt: new Date().toISOString() };
+            updatedPrompts[idx] = { ...updatedPrompts[idx], tags: data.tags, updatedAt: now };
           }
           taggedCount++;
         }
@@ -1894,33 +2540,40 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   };
 
   const handleBulkTag = async (tagsToAdd: string[], tagsToRemove: string[]) => {
+    const now = new Date().toISOString();
+    const idsToMove = moveTargetId ? [moveTargetId] : selectedIds;
+    const updated = prompts.map(p => {
+      if (!idsToMove.includes(p.id)) return p;
+      let newTags = [...(p.tags || [])];
+      for (const t of tagsToAdd) if (!newTags.includes(t)) newTags.push(t);
+      newTags = newTags.filter(t => !tagsToRemove.includes(t));
+      return { ...p, tags: newTags, updatedAt: now };
+    });
+    setPrompts(updated);
+    localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
+
     if (user) {
-      const idsToMove = moveTargetId ? [moveTargetId] : selectedIds;
       for (const id of idsToMove) {
-        const p = prompts.find(pr => pr.id === id);
+        const p = updated.find(pr => pr.id === id);
         if (p) {
-          let newTags = [...(p.tags || [])];
-          for (const t of tagsToAdd) if (!newTags.includes(t)) newTags.push(t);
-          newTags = newTags.filter(t => !tagsToRemove.includes(t));
-          await updateDoc(doc(db, "users", user.uid, "prompts", id), { tags: newTags, updatedAt: new Date().toISOString() });
+          await executeOrQueueMutation({
+            userId: user.uid,
+            entityType: 'prompt',
+            entityId: id,
+            operation: 'patch',
+            payload: { tags: p.tags, updatedAt: now },
+          });
         }
       }
-    } else {
-      let updated = [...prompts];
-      const idsToMove = moveTargetId ? [moveTargetId] : selectedIds;
-      for (const id of idsToMove) {
-        const index = updated.findIndex(p => p.id === id);
-        if (index > -1) {
-          let newTags = [...(updated[index].tags || [])];
-          for (const t of tagsToAdd) if (!newTags.includes(t)) newTags.push(t);
-          newTags = newTags.filter(t => !tagsToRemove.includes(t));
-          updated[index] = { ...updated[index], tags: newTags, updatedAt: new Date().toISOString() };
-        }
-      }
-      setPrompts(updated);
-      localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
     }
+    const idsCount = moveTargetId ? 1 : selectedIds.length;
     setSelectedIds([]);
+    if (idsCount > 0 && (tagsToAdd.length > 0 || tagsToRemove.length > 0)) {
+      const parts: string[] = [];
+      if (tagsToAdd.length > 0) parts.push(`נוספו ${tagsToAdd.length} תגיות`);
+      if (tagsToRemove.length > 0) parts.push(`הוסרו ${tagsToRemove.length} תגיות`);
+      showToast(`${parts.join(' ו')} ב-${idsCount} פרומפטים`, "success");
+    }
   };
 
 
@@ -2046,12 +2699,16 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         type: prompt.type || 'text',
         authorId: user.uid,
         authorName: user.displayName || 'משתמש אנונימי',
-        authorPhoto: user.photoURL || undefined,
+        ...(user.photoURL ? { authorPhoto: user.photoURL } : {}),
         likes: [user.uid],
+        ratings: {},
+        ratingsCount: 0,
+        averageRating: 0,
         commentsCount: 0,
         trendingScore: 100
       };
       await setDoc(doc(db, "public_prompts", prompt.id), publicPrompt);
+      updatePromptField(prompt.id, { isPublic: true });
       const scoreRes = recordScoreAction('publish_prompt');
       if (scoreRes.unlockedAchievements.length > 0) {
         showToast(`פורסם לקהילה! נפתח הישג: ${scoreRes.unlockedAchievements.map(a => a.title).join(', ')} 🏆`, "success");
@@ -2059,6 +2716,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         showToast(appLanguage === 'en' ? "Prompt published to community successfully! (+50 pts)" : "הפרומפט פורסם לקהילה בהצלחה! (+50 נק')", "success");
       }
     } catch (e) {
+      console.error('Publish to community failed:', e);
       showToast(appLanguage === 'en' ? "Failed to publish to community" : "שגיאה בפרסום לקהילה", "error");
     }
   };
@@ -2072,23 +2730,24 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   };
 
   const handleBulkMove = async (folderId: string) => {
+    const now = new Date().toISOString();
+    const targetIds = [...selectedIds];
+    const updated = prompts.map(p =>
+      targetIds.includes(p.id) ? { ...p, folder: folderId, updatedAt: now } : p
+    );
+    setPrompts(updated);
+    localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
+
     if (user) {
-      for (const id of selectedIds) {
-        await updateDoc(doc(db, "users", user.uid, "prompts", id), {
-          folder: folderId,
-          updatedAt: new Date().toISOString()
+      for (const id of targetIds) {
+        await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'prompt',
+          entityId: id,
+          operation: 'patch',
+          payload: { folder: folderId, updatedAt: now },
         });
       }
-    } else {
-      let updated = [...prompts];
-      for (const id of selectedIds) {
-        const index = updated.findIndex(p => p.id === id);
-        if (index > -1) {
-          updated[index] = { ...updated[index], folder: folderId, updatedAt: new Date().toISOString() };
-        }
-      }
-      setPrompts(updated);
-      localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
     }
     setSelectedIds([]);
   };
@@ -2097,27 +2756,76 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
   const handleBulkRename = async (pattern: string, startNumber: number) => {
     let currentNumber = startNumber;
-    let updatedPrompts = [...prompts];
-    
-    for (const id of selectedIds) {
-      const newTitle = pattern.replace('{n}', currentNumber.toString());
-      if (user) {
-        await updateDoc(doc(db, "users", user.uid, "prompts", id), { title: newTitle, updatedAt: new Date().toISOString() });
-      } else {
-        const index = updatedPrompts.findIndex(p => p.id === id);
-        if (index > -1) {
-          updatedPrompts[index] = { ...updatedPrompts[index], title: newTitle, updatedAt: new Date().toISOString() };
-        }
-      }
+    const now = new Date().toISOString();
+    const targetIds = [...selectedIds];
+    const renameMap = new Map<string, string>();
+    for (const id of targetIds) {
+      renameMap.set(id, pattern.replace('{n}', currentNumber.toString()));
       currentNumber++;
     }
-    
-    if (!user) {
-      setPrompts(updatedPrompts);
-      localStorage.setItem('promptvault_prompts', JSON.stringify(updatedPrompts));
+
+    const updatedPrompts = prompts.map(p =>
+      renameMap.has(p.id) ? { ...p, title: renameMap.get(p.id)!, updatedAt: now } : p
+    );
+    setPrompts(updatedPrompts);
+    localStorage.setItem('promptvault_prompts', JSON.stringify(updatedPrompts));
+
+    if (user) {
+      for (const [id, newTitle] of renameMap.entries()) {
+        await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'prompt',
+          entityId: id,
+          operation: 'patch',
+          payload: { title: newTitle, updatedAt: now },
+        });
+      }
     }
     showToast("השמות שונו בהצלחה", "success");
     setSelectedIds([]);
+  };
+
+  const handleBulkTagRename = async (oldTag: string, newTag: string) => {
+    const oldClean = oldTag.trim().replace(/^#+/, '');
+    const result = await usePromptStore.getState().renameTagAcrossPrompts(oldClean, newTag);
+    const updatedStorePrompts = usePromptStore.getState().prompts;
+    setPrompts(updatedStorePrompts);
+
+    const oldLower = oldClean.toLowerCase();
+    if (tagFilter !== 'all' && tagFilter.trim().toLowerCase() === oldLower) {
+      setTagFilter(result.finalTag);
+    }
+    setSelectedTags(prev =>
+      Array.from(
+        new Set(
+          prev.map(t => (t.trim().toLowerCase() === oldLower ? result.finalTag : t))
+        )
+      )
+    );
+    if (isEditing && editingPrompt?.tags?.some(t => t.trim().toLowerCase() === oldLower)) {
+      const seen = new Set<string>();
+      const nextEditingTags: string[] = [];
+      for (const raw of editingPrompt.tags) {
+        const candidate = raw.trim().toLowerCase() === oldLower ? result.finalTag : raw.trim();
+        const key = candidate.toLowerCase();
+        if (candidate && !seen.has(key)) {
+          seen.add(key);
+          nextEditingTags.push(candidate);
+        }
+      }
+      setEditingPrompt(prev => ({ ...prev, tags: nextEditingTags }));
+    }
+
+    if (result.updatedPromptCount > 0) {
+      showToast(
+        result.merged
+          ? `התגית #${oldClean} אוחדה אל #${result.finalTag} ב-${result.updatedPromptCount} פרומפטים`
+          : `התגית #${oldClean} שונתה ל-#${result.finalTag} ב-${result.updatedPromptCount} פרומפטים`,
+        "success"
+      );
+    } else {
+      showToast("לא נמצאו פרומפטים לעדכון עבור התגית שנבחרה", "info");
+    }
   };
 
   const handleBulkDelete = () => {
@@ -2136,19 +2844,24 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     let timeoutId: any;
     
     const executeDelete = async () => {
+      let stored: any[] = [];
+      try {
+        stored = JSON.parse(localStorage.getItem("promptvault_prompts") || "[]");
+      } catch {
+        stored = [];
+      }
+      const updated = stored.filter((p: any) => !idsToDelete.includes(p.id));
+      localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
+
       if (user) {
         for (const id of idsToDelete) {
-          await deleteDoc(doc(db, "users", user.uid, "prompts", id));
+          await executeOrQueueMutation({
+            userId: user.uid,
+            entityType: 'prompt',
+            entityId: id,
+            operation: 'delete',
+          });
         }
-      } else {
-        let stored: any[] = [];
-        try {
-          stored = JSON.parse(localStorage.getItem("promptvault_prompts") || "[]");
-        } catch {
-          stored = [];
-        }
-        const updated = stored.filter((p: any) => !idsToDelete.includes(p.id));
-        localStorage.setItem("promptvault_prompts", JSON.stringify(updated));
       }
     };
     
@@ -2199,43 +2912,76 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
   
   const handleExportCSV = () => {
-    // Standard CSV export
-    const headers = ["ID", "Title", "Content", "Platform", "Topic", "Folder", "Tags", "Favorite", "Language", "Created At", "Use Count"];
+    // Neatly formatted CSV export with dedicated columns for Title, Content, Tags, Created Date, and metadata
+    const headers = [
+      "כותרת (Title)",
+      "תוכן הפרומפט (Content)",
+      "תגיות (Tags)",
+      "תאריך יצירה (Creation Date)",
+      "פלטפורמה (Platform)",
+      "תיקייה (Folder)",
+      "נושא (Topic)",
+      "מונה שימושים (Usage Count)",
+      "מועדף (Favorite)",
+      "מזהה ייחודי (ID)"
+    ];
     
-    // Function to escape CSV values
-    const escapeCSV = (val) => {
+    // RFC 4180 compliant CSV escaping
+    const escapeCSV = (val: any) => {
       if (val === null || val === undefined) return '""';
-      let str = String(val);
-      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-        str = str.replace(/"/g, '""');
-        return `"${str}"`;
+      const str = String(val).replace(/"/g, '""');
+      return `"${str}"`;
+    };
+
+    const formatDateForCSV = (dateVal?: any) => {
+      if (!dateVal) return '';
+      try {
+        const d = new Date(dateVal);
+        if (isNaN(d.getTime())) return String(dateVal);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      } catch {
+        return String(dateVal);
       }
-      return str;
     };
     
     const rows = prompts.map(p => {
+      const folderName = folders.find(f => f.id === p.folder)?.name || (p.folder === 'all' ? 'כללי' : p.folder || '');
+      const tagsString = Array.isArray(p.tags) ? p.tags.join('; ') : '';
+      const formattedDate = formatDateForCSV(p.createdAt);
+
       return [
-        escapeCSV(p.id),
-        escapeCSV(p.title),
-        escapeCSV(p.content),
-        escapeCSV(p.platform),
+        escapeCSV(p.title || 'ללא כותרת'),
+        escapeCSV(p.content || ''),
+        escapeCSV(tagsString),
+        escapeCSV(formattedDate),
+        escapeCSV(p.platform || 'General'),
+        escapeCSV(folderName),
         escapeCSV(p.topic || ''),
-        escapeCSV(folders.find(f => f.id === p.folder)?.name || p.folder),
-        escapeCSV((p.tags || []).join(', ')),
-        escapeCSV(p.favorite ? 'Yes' : 'No'),
-        escapeCSV(p.language),
-        escapeCSV(p.createdAt),
-        escapeCSV(p.useCount || 0)
+        escapeCSV(p.useCount || 0),
+        escapeCSV(p.favorite ? 'כן' : 'לא'),
+        escapeCSV(p.id)
       ].join(',');
     });
     
-    const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    // Add UTF-8 BOM so Excel and spreadsheet applications display Hebrew characters seamlessly
+    const bom = "\uFEFF";
+    const csvContent = bom + [headers.join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = encodedUri;
+    a.href = url;
     a.download = `promptvault_export_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
     a.click();
-    showToast('יוצא בהצלחה כ-CSV', 'success');
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    showToast(
+      appLanguage === 'en' 
+        ? `Exported ${prompts.length} prompts to CSV successfully! 📊` 
+        : `כל ${prompts.length} הפרומפטים יוצאו בהצלחה לקובץ CSV מסודר! 📊`, 
+      'success'
+    );
   };
 
   
@@ -2289,6 +3035,149 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     showToast(`גיבוי מלא הורד בהצלחה! (${prompts.length} פרומפטים, ${folders.length} תיקיות)`, 'success');
   };
 
+  const handleExportEncryptedZip = async (passphrase: string) => {
+    let tagColors: Record<string, string> = {};
+    try {
+      tagColors = JSON.parse(localStorage.getItem('promptvault_tag_colors') || '{}');
+    } catch {
+      tagColors = {};
+    }
+
+    const rawGoal = Number(localStorage.getItem('promptvault_daily_goal') || '5');
+    const payload: FullVaultBackupPayload = {
+      version: 3,
+      app: 'PandaPrompt',
+      exportedAt: new Date().toISOString(),
+      user: {
+        name: user?.displayName || 'Local User',
+        email: user?.email || null,
+        uid: user?.uid || null,
+      },
+      stats: {
+        totalPrompts: prompts.length,
+        totalFolders: folders.length,
+        totalCategories: categories.length,
+        totalTags: allTags.length,
+      },
+      prompts,
+      folders,
+      categories,
+      tags: allTags,
+      settings: {
+        appLanguage,
+        themeMode,
+        colorTheme,
+        dailyGoal: Number.isFinite(rawGoal) ? rawGoal : 5,
+        isSmartGrouping,
+        powerSaveMode: battery.powerSaveMode,
+        reminderSound: getReminderSoundPreference(),
+        customShortcuts,
+        automationRules,
+        tagColors,
+      },
+    };
+
+    const { fileName } = await exportEncryptedVaultZip(payload, passphrase);
+    showToast(
+      appLanguage === 'en'
+        ? `Encrypted ZIP exported: ${fileName}`
+        : `קובץ ה-ZIP המוצפן הורד בהצלחה: ${fileName}`,
+      'success'
+    );
+  };
+
+  const handleRestoreEncryptedZip = async (file: File, passphrase: string) => {
+    const payload = await decryptEncryptedVaultZip(file, passphrase);
+    const importedPrompts = Array.isArray(payload.prompts) ? payload.prompts : [];
+    const importedFolders = Array.isArray(payload.folders) ? payload.folders : [];
+    const importedCategories = Array.isArray(payload.categories) ? payload.categories : [];
+
+    // 1. Restore folders (merge by id)
+    if (importedFolders.length > 0) {
+      const mergedFolders = [
+        ...importedFolders,
+        ...folders.filter((f) => !importedFolders.some((i) => i.id === f.id)),
+      ];
+      setFolders(mergedFolders);
+      localStorage.setItem('promptvault_folders', JSON.stringify(mergedFolders));
+    }
+
+    // 2. Restore prompts (merge by id)
+    if (importedPrompts.length > 0) {
+      const mergedPrompts = [
+        ...importedPrompts,
+        ...prompts.filter((p) => !importedPrompts.some((i) => i.id === p.id)),
+      ];
+      setPrompts(mergedPrompts);
+      localStorage.setItem('promptvault_prompts', JSON.stringify(mergedPrompts));
+    }
+
+    // 3. Restore categories
+    if (importedCategories.length > 0) {
+      handleSaveCategories(importedCategories);
+    }
+
+    // 4. Restore user settings
+    if (payload.settings) {
+      const s = payload.settings;
+      if (s.appLanguage === 'he' || s.appLanguage === 'en') setAppLanguage(s.appLanguage);
+      if (s.themeMode) setThemeMode(s.themeMode);
+      if (s.colorTheme) setColorTheme(s.colorTheme);
+      if (typeof s.dailyGoal === 'number' && Number.isFinite(s.dailyGoal)) {
+        localStorage.setItem('promptvault_daily_goal', String(s.dailyGoal));
+      }
+      if (typeof s.isSmartGrouping === 'boolean') setIsSmartGrouping(s.isSmartGrouping);
+      if (s.reminderSound) setReminderSoundPreference(s.reminderSound);
+      if (s.customShortcuts && typeof s.customShortcuts === 'object') {
+        setCustomShortcuts(s.customShortcuts);
+        saveCustomShortcuts(s.customShortcuts);
+      }
+      if (Array.isArray(s.automationRules)) {
+        setAutomationRules(s.automationRules);
+        localStorage.setItem('promptvault_rules', JSON.stringify(s.automationRules));
+      }
+      if (s.tagColors && typeof s.tagColors === 'object') {
+        localStorage.setItem('promptvault_tag_colors', JSON.stringify(s.tagColors));
+      }
+    }
+
+    // 5. Sync or queue restored folders & prompts to Firebase if signed in
+    let queuedCount = 0;
+    if (user) {
+      for (const f of importedFolders) {
+        const res = await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'folder',
+          entityId: f.id,
+          operation: 'upsert',
+          payload: f,
+        });
+        if (res.queued) queuedCount++;
+      }
+      for (const p of importedPrompts) {
+        const res = await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'prompt',
+          entityId: p.id,
+          operation: 'upsert',
+          payload: sanitizePromptForFirestore(p),
+        });
+        if (res.queued) queuedCount++;
+      }
+    }
+
+    showToast(
+      queuedCount > 0
+        ? (appLanguage === 'en'
+            ? `Decrypted & restored ${importedPrompts.length} prompts, ${importedFolders.length} folders & settings (${queuedCount} queued for cloud sync)`
+            : `שוחזרו ${importedPrompts.length} פרומפטים, ${importedFolders.length} תיקיות והגדרות (${queuedCount} נוספו לתור הסנכרון)`)
+        : (appLanguage === 'en'
+            ? `Decrypted & restored ${importedPrompts.length} prompts, ${importedFolders.length} folders & all settings!`
+            : `הגיבוי המוצפן פוענח ושוחזר בהצלחה! (${importedPrompts.length} פרומפטים, ${importedFolders.length} תיקיות והגדרות)`),
+      'success'
+    );
+  };
+
   const handleImportAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2313,26 +3202,45 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
           return;
         }
 
+        // Always update local state + localStorage immediately
+        if (importedFolders.length > 0) {
+          const mergedFolders = [...importedFolders, ...folders.filter(f => !importedFolders.some(i => i.id === f.id))];
+          setFolders(mergedFolders);
+          localStorage.setItem("promptvault_folders", JSON.stringify(mergedFolders));
+        }
+        const mergedPrompts = [...importedPrompts, ...prompts.filter(p => !importedPrompts.some(i => i.id === p.id))];
+        setPrompts(mergedPrompts);
+        localStorage.setItem("promptvault_prompts", JSON.stringify(mergedPrompts));
+
         if (user) {
-          // Restore folders
+          let queuedCount = 0;
           for (const f of importedFolders) {
-            await setDoc(doc(db, "users", user.uid, "folders", f.id), f);
+            const res = await executeOrQueueMutation({
+              userId: user.uid,
+              entityType: 'folder',
+              entityId: f.id,
+              operation: 'upsert',
+              payload: f,
+            });
+            if (res.queued) queuedCount++;
           }
-          // Restore prompts
           for (const p of importedPrompts) {
-            await setDoc(doc(db, "users", user.uid, "prompts", p.id), p);
+            const res = await executeOrQueueMutation({
+              userId: user.uid,
+              entityType: 'prompt',
+              entityId: p.id,
+              operation: 'upsert',
+              payload: sanitizePromptForFirestore(p),
+            });
+            if (res.queued) queuedCount++;
           }
-          showToast(`שוחזרו ${importedPrompts.length} פרומפטים ו-${importedFolders.length} תיקיות וסונכרנו לענן!`, 'success');
+          showToast(
+            queuedCount > 0
+              ? `שוחזרו ${importedPrompts.length} פרומפטים ו-${importedFolders.length} תיקיות (${queuedCount} ממתינים לסנכרון)`
+              : `שוחזרו ${importedPrompts.length} פרומפטים ו-${importedFolders.length} תיקיות וסונכרנו לענן!`,
+            'success'
+          );
         } else {
-          // Restore local state
-          if (importedFolders.length > 0) {
-            const mergedFolders = [...importedFolders, ...folders.filter(f => !importedFolders.some(i => i.id === f.id))];
-            setFolders(mergedFolders);
-            localStorage.setItem("promptvault_folders", JSON.stringify(mergedFolders));
-          }
-          const mergedPrompts = [...importedPrompts, ...prompts.filter(p => !importedPrompts.some(i => i.id === p.id))];
-          setPrompts(mergedPrompts);
-          localStorage.setItem("promptvault_prompts", JSON.stringify(mergedPrompts));
           showToast(`שוחזרו בהצלחה ${importedPrompts.length} פרומפטים ו-${importedFolders.length} תיקיות!`, 'success');
         }
       } catch (err) {
@@ -2360,9 +3268,9 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     const cursor = e.target.selectionStart;
     setEditingPrompt({...editingPrompt, content: val, language: detectLanguage(val)});
     
-    // Check if we just typed '$(...'
+    // Check if we just typed '$(...' or '{{...'
     const textBeforeCursor = val.substring(0, cursor);
-    const match = textBeforeCursor.match(/\$\(([a-zA-Z]*)$/);
+    const match = textBeforeCursor.match(/(?:\$\(|{{)([a-zA-Z0-9_]*)$/);
     if (match) {
       setVarSuggest({show: true, filter: match[1].toUpperCase(), cursorIndex: cursor});
     } else {
@@ -2373,9 +3281,12 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
   const handleVarSelect = (varName: string) => {
     if (!editingPrompt?.content) return;
     const content = editingPrompt.content;
+    const textBeforeCursor = content.substring(0, varSuggest.cursorIndex);
+    const isDoubleCurly = textBeforeCursor.lastIndexOf('{{') > textBeforeCursor.lastIndexOf('$(');
     const before = content.substring(0, varSuggest.cursorIndex - varSuggest.filter.length);
     const after = content.substring(varSuggest.cursorIndex);
-    const newContent = before + varName + ')' + after;
+    const closing = isDoubleCurly ? '}}' : ')';
+    const newContent = before + varName + closing + after;
     setEditingPrompt({...editingPrompt, content: newContent, language: detectLanguage(newContent)});
     setVarSuggest({show: false, filter: '', cursorIndex: 0});
   };
@@ -2400,19 +3311,45 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
     }
   };
 
-  const handleCopy = (content: string, id?: string) => {
+  const handleCopy = async (content: string, id?: string, options?: { openTemplateIfPlaceholders?: boolean }) => {
     const targetPrompt = id ? prompts.find(pr => pr.id === id) : selectedPrompt;
+    const copiedId = id || targetPrompt?.id;
+    if (copiedId) {
+      setCopiedCardId(copiedId);
+      setTimeout(() => setCopiedCardId(prev => (prev === copiedId ? null : prev)), 1800);
+    }
     if (id && targetPrompt) {
-      handleSave({...targetPrompt, useCount: (targetPrompt.useCount || 0) + 1, lastUsedAt: new Date().toISOString(), usageHistory: [...(targetPrompt.usageHistory || []), new Date().toISOString()]});
+      handleSave({
+        ...targetPrompt,
+        useCount: (targetPrompt.useCount || 0) + 1,
+        lastUsedAt: new Date().toISOString(),
+        usageHistory: [...(targetPrompt.usageHistory || []), new Date().toISOString()]
+      });
     }
 
-    const placeholders = extractPlaceholders(content, targetPrompt?.customPlaceholders || []);
-    if (placeholders.length > 0) {
-      setTemplateTargetPrompt(targetPrompt || selectedPrompt);
-      setIsTemplateModalOpen(true);
+    if (options?.openTemplateIfPlaceholders) {
+      const placeholders = extractPlaceholders(content, targetPrompt?.customPlaceholders || []);
+      if (placeholders.length > 0) {
+        setTemplateTargetPrompt(targetPrompt || selectedPrompt);
+        setIsTemplateModalOpen(true);
+        return;
+      }
+    }
+
+    const copied = await copyTextToClipboard(content);
+    if (copied) {
+      const promptLabel = targetPrompt?.title ? `: "${targetPrompt.title}"` : "";
+      showToast(
+        appLanguage === 'en'
+          ? `Copied to clipboard${promptLabel}!`
+          : `הועתק ללוח בהצלחה${promptLabel}!`,
+        "success"
+      );
     } else {
-      navigator.clipboard.writeText(content);
-      showToast("הועתק ללוח!", "success");
+      showToast(
+        appLanguage === 'en' ? "Failed to copy text to clipboard" : "לא ניתן להעתיק ללוח",
+        "error"
+      );
     }
   };
 
@@ -2434,9 +3371,15 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
     if (user) {
       try {
-        await updateDoc(doc(db, "users", user.uid, "prompts", id), {
-          favorite: nextFav,
-          updatedAt: now
+        await executeOrQueueMutation({
+          userId: user.uid,
+          entityType: 'prompt',
+          entityId: id,
+          operation: 'patch',
+          payload: {
+            favorite: nextFav,
+            updatedAt: now,
+          },
         });
       } catch (err) {
         console.error("Error updating favorite status in Firestore", err);
@@ -2465,8 +3408,13 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
   return (
     <MotionConfig reducedMotion={battery.powerSaveMode ? "always" : "user"}>
-      <div className={`flex flex-col md:flex-row h-screen overflow-hidden font-sans bg-[#fcfcfc] dark:bg-[#0a0a0a] text-slate-800 dark:text-slate-200 relative`}>
-        <OfflineIndicator />
+      <div className={`flex flex-col md:flex-row h-[100dvh] overflow-hidden font-sans bg-[#fcfcfc] dark:bg-[#0a0a0a] text-slate-800 dark:text-slate-200 relative`}>
+        <OfflineIndicator
+          pendingQueueCount={pendingQueueCount}
+          isSyncing={syncStatus === 'syncing'}
+          onSyncNow={handleManualSync}
+          language={appLanguage}
+        />
         
         {/* Sidebar Mobile Overlay */}
         {isMobileMenuOpen && (
@@ -2477,7 +3425,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
       <AppSidebar 
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
-        isFullscreen={isFullscreen || isReadingMode}
+        isFullscreen={isFullscreen || isReadingMode || isCleanFocusMode}
         t={t}
         setShowImportModal={setShowImportModal}
         handleBulkAutoTagUntagged={handleBulkAutoTagUntagged}
@@ -2495,6 +3443,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         setCurrentView={setCurrentView}
         selectedFolder={selectedFolder}
         setSelectedFolder={setSelectedFolder}
+        onUpdateFolderColor={handleUpdateFolderColor}
         setIsFilterRulesModalOpen={setIsFilterRulesModalOpen}
         folderSortOrder={folderSortOrder}
         setFolderSortOrder={setFolderSortOrder}
@@ -2510,8 +3459,13 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         handleExportCSV={handleExportCSV}
         handleExportMarkdown={handleExportMarkdown}
         handleExportAll={handleExportAll}
+        handleExportZip={() => {
+          setSettingsInitialTab('backup');
+          setIsSettingsModalOpen(true);
+        }}
         lastSyncTime={lastSyncTime}
         syncStatus={syncStatus as any}
+        pendingQueueCount={pendingQueueCount}
         onManualSync={handleManualSync}
         setIsSettingsModalOpen={setIsSettingsModalOpen}
         appLanguage={appLanguage}
@@ -2525,148 +3479,386 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         levelTitle={scoreData.levelTitle}
         battery={battery}
         categories={categories}
-        selectedCategory={selectedCategory}
-        onSelectCategory={setSelectedCategory}
+        selectedCategory={selectedCategory || (categoryFilter !== 'all' ? categoryFilter : null)}
+        onSelectCategory={(cat) => {
+          setSelectedCategory(cat);
+          setCategoryFilter(cat || 'all');
+        }}
         onOpenManageCategories={() => setIsManageCategoriesOpen(true)}
+        selectedTags={effectiveSelectedTags}
+        onToggleTag={handleToggleTagFilter}
+        tagMatchMode={tagMatchMode}
+        onChangeTagMatchMode={setTagMatchMode}
+        onClearCategoryAndTagFilters={() => {
+          setSelectedCategory(null);
+          setCategoryFilter('all');
+          setSelectedTags([]);
+          setTagFilter('all');
+        }}
+        sortOrder={sortOrder}
+        onChangeSortOrder={setSortOrder}
         onOpenRemindersModal={() => setIsRemindersModalOpen(true)}
         remindersCount={totalRemindersCount}
         overdueRemindersCount={overdueRemindersCount}
         onOpenOnboarding={() => setIsOnboardingOpen(true)}
+        onOpenPlaybooks={() => setIsPlaybooksOpen(true)}
+        onOpenCoach={() => {
+          const target = selectedPrompt || prompts[0];
+          if (target) {
+            setCoachTarget({
+              id: target.id,
+              title: target.title,
+              content: target.content,
+              platform: target.platform,
+            });
+          } else {
+            showToast(appLanguage === 'en' ? 'Create a prompt first to launch AI Coach' : 'צור פרומפט ראשון כדי להפעיל את מאמן ה-AI', 'info');
+          }
+        }}
+        onOpenCommunityPacks={() => {
+          setCommunityInitialTab('packs');
+          setCurrentView('community');
+        }}
+        onOpenCommandPalette={() => setIsPaletteOpen(true)}
+        onOpenBatchExportPdf={handleOpenBatchExport}
+        pendingIntakeCount={pendingIntakeCount}
       />
-  {/* Streamlined Mobile Header */}
-    {!isReadingMode && (
-      <header className="md:hidden flex items-center justify-between px-3.5 py-2.5 bg-white/95 dark:bg-[#111]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-white/10 shrink-0 sticky top-0 z-30 shadow-2xs">
-        <div className="flex items-center gap-2.5">
-          <button 
+  {/* Streamlined Mobile Header (Main View Only — obeys <=15% sticky height cap with BottomNav) */}
+    {!isReadingMode && !selectedPromptId && !isEditing && (
+      <header
+        className="md:hidden flex items-center justify-between min-h-[52px] px-2 bg-white/95 dark:bg-[#101012]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-white/10 shrink-0 sticky top-0 z-30"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <button
             type="button"
-            onClick={() => setIsMobileMenuOpen(true)} 
-            className="p-1.5 -ms-1 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
-            title="פתח תפריט תיקיות וארכיון"
+            onClick={() => setIsMobileMenuOpen(true)}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-700 dark:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all shrink-0"
+            aria-label={appLanguage === 'en' ? 'Open menu' : 'פתח תפריט'}
           >
             <Menu className="w-5 h-5" />
           </button>
-          <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white shadow-xs shrink-0">
-            <Sparkles className="w-4 h-4 text-white" />
-          </div>
-          <span className="font-extrabold tracking-tight text-base text-slate-900 dark:text-white">PandaPrompt</span>
+          <BrandLogo size="xs" />
+          <span className="font-extrabold tracking-tight text-[15px] text-slate-900 dark:text-white truncate">
+            {currentView === 'library'
+              ? 'PandaPrompt'
+              : currentView === 'dashboard'
+                ? (appLanguage === 'en' ? 'Dashboard' : 'דאשבורד')
+                : currentView === 'community'
+                  ? (appLanguage === 'en' ? 'Community' : 'קהילה')
+                  : currentView === 'calendar'
+                    ? (appLanguage === 'en' ? 'Calendar' : 'לוח שנה')
+                    : currentView === 'insights'
+                      ? (appLanguage === 'en' ? 'Insights' : 'תובנות')
+                      : currentView === 'templates'
+                        ? (appLanguage === 'en' ? 'Templates' : 'תבניות')
+                        : currentView === 'workflows'
+                          ? (appLanguage === 'en' ? 'Chain Studio' : 'סטודיו שרשראות')
+                          : currentView === 'profile'
+                            ? (appLanguage === 'en' ? 'Profile' : 'פרופיל')
+                            : currentView === 'telegram'
+                              ? (appLanguage === 'en' ? 'Telegram Bot' : 'בוט טלגרם')
+                              : currentView === 'architecture'
+                                ? (appLanguage === 'en' ? 'Architecture' : 'ארכיטקטורה')
+                                : currentView === 'vault3d'
+                                  ? '3D Vault'
+                                  : 'PandaPrompt'}
+          </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {/* Mobile Reminders Bell */}
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
             onClick={() => setIsRemindersModalOpen(true)}
-            className="relative p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-400"
-            title="תזכורות משימה"
+            className="relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 active:scale-95 transition-all"
+            aria-label={appLanguage === 'en' ? 'Reminders' : 'תזכורות משימה'}
           >
-            <Bell className="w-4 h-4 text-amber-500" />
+            <Bell className="w-5 h-5" />
             {totalRemindersCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-indigo-600 text-white text-[9px] font-black flex items-center justify-center">
+              <span className="absolute top-2 end-2 min-w-[16px] h-4 px-1 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                 {totalRemindersCount}
               </span>
             )}
           </button>
 
-          {/* Mobile Score Badge */}
           <button
             type="button"
-            onClick={() => setIsScoreModalOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-            title="הישגים וניקוד"
+            onClick={handleForceToggleTheme}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-600 dark:text-slate-300 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all"
+            aria-label={appLanguage === 'en' ? 'Toggle theme' : 'החלף מצב תצוגה'}
           >
-            <Trophy className="w-3 h-3 text-amber-500" />
-            <span>{scoreData.points}</span>
+            {isCurrentlyDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
           </button>
 
-          {/* Theme Switcher Button */}
-          <button 
+          <button
             type="button"
-            onClick={cycleTheme}
-            className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
-            title="החלף מצב תצוגה (כהה/בהיר)"
+            onClick={() => {
+              setSelectedPromptId(null);
+              setIsEditing(false);
+              setCurrentView('profile');
+            }}
+            className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all ${
+              currentView === 'profile'
+                ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+            }`}
+            aria-label={appLanguage === 'en' ? 'Profile' : 'פרופיל אישי'}
           >
-            {isCurrentlyDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
-          </button>
-
-          {/* Language Toggle */}
-          <button 
-            type="button"
-            onClick={() => setAppLanguage(appLanguage === 'he' ? 'en' : 'he')}
-            className="px-2 py-1 text-[11px] font-bold rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
-            title={appLanguage === 'he' ? 'Switch to English' : 'החלף לעברית'}
-          >
-            {appLanguage === 'he' ? 'EN' : 'עב'}
+            <UserIcon className="w-5 h-5" />
           </button>
         </div>
       </header>
     )}
 
+      {/* Subtle Floating Focus Mode Exit Button when outside Library Header on Desktop */}
+      {isCleanFocusMode && !isReadingMode && (currentView !== 'library' || selectedFolder === 'community') && (
+        <button
+          type="button"
+          onClick={toggleCleanFocusMode}
+          className="hidden md:inline-flex fixed bottom-5 end-5 z-40 items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900/95 dark:bg-white/95 text-white dark:text-slate-900 text-xs font-bold shadow-xl backdrop-blur-md hover:scale-[1.02] transition-transform whitespace-nowrap"
+          title="יציאה ממצב מיקוד נקי (Alt+F)"
+        >
+          <Focus className="w-3.5 h-3.5" />
+          <span>יציאה ממיקוד (Alt+F)</span>
+        </button>
+      )}
+
             {/* Main Area */}
-      <div className="flex-1 flex overflow-hidden bg-slate-50/50 dark:bg-[#0a0a0a]">
+      <div className="flex-1 flex min-w-0 overflow-hidden bg-slate-50/50 dark:bg-[#0a0a0a]">
         {currentView === "profile" ? (
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-8">
             <UserProfileView onShowToast={showToast} />
           </div>
         ) : currentView === "community" ? (
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-8">
             <CommunityView 
               userPrompts={prompts}
+              categories={categories}
+              initialTab={communityInitialTab}
               onImport={(p) => { setEditingPrompt(p); setIsEditing(true); setSelectedPromptId(null); setCurrentView("library"); }} 
+              onImportPack={async (pack: CuratedPromptPack) => {
+                const now = new Date().toISOString();
+                const existingFolder = folders.find(f => f.name === pack.title);
+                const targetFolderId = existingFolder ? existingFolder.id : `f_pack_${Date.now()}`;
+                if (!existingFolder) {
+                  const newFolder = { id: targetFolderId, name: pack.title, color: pack.accentColor || '#6366f1' };
+                  const nextFolders = [...folders, newFolder];
+                  setFolders(nextFolders);
+                  localStorage.setItem("promptvault_folders", JSON.stringify(nextFolders));
+                  if (user) {
+                    executeOrQueueMutation({
+                      userId: user.uid,
+                      entityType: 'folder',
+                      entityId: newFolder.id,
+                      operation: 'upsert',
+                      payload: newFolder,
+                    }).catch(() => {});
+                  }
+                }
+                const newPrompts: Prompt[] = pack.prompts.map((item, idx) =>
+                  sanitizePromptForFirestore({
+                    id: `p_pack_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+                    title: item.title,
+                    description: item.description,
+                    content: item.content,
+                    platform: item.platform || 'General',
+                    tags: Array.from(new Set([...(item.tags || []), 'ערכה-קהילתית'])),
+                    categories: [],
+                    type: item.type || 'text',
+                    folder: targetFolderId,
+                    favorite: false,
+                    createdAt: now,
+                    updatedAt: now,
+                    useCount: 0,
+                    projectId: 'default',
+                    language: 'he',
+                  })
+                );
+                const updatedLocal = [...newPrompts, ...prompts];
+                setPrompts(updatedLocal);
+                localStorage.setItem("promptvault_prompts", JSON.stringify(updatedLocal));
+                if (user) {
+                  for (const sp of newPrompts) {
+                    executeOrQueueMutation({
+                      userId: user.uid,
+                      entityType: 'prompt',
+                      entityId: sp.id,
+                      operation: 'upsert',
+                      payload: sp,
+                    }).catch(() => {});
+                  }
+                }
+                usePromptStore.getState().syncTagsFromPrompts(updatedLocal).catch(() => {});
+                setSelectedFolder(targetFolderId);
+                setSelectedPromptId(newPrompts[0]?.id || null);
+                setIsEditing(false);
+                setCurrentView("library");
+                showToast(`יובאה ערכת "${pack.title}" (${newPrompts.length} פרומפטים) לתיקייה ייעודית!`, "success");
+              }}
               onShowToast={showToast} 
             />
           </div>
         ) : currentView === "dashboard" ? (
-          <div className="flex-1 overflow-y-auto p-4 md:p-8">
+          <div className="flex-1 overflow-y-auto p-4 md:p-8 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-8">
             <DashboardView 
               prompts={prompts} 
               folders={folders} 
-              platforms={PLATFORMS} 
+              platforms={PLATFORMS}
+              categories={categories}
+              language={appLanguage}
               onSelectPrompt={(id) => { setSelectedPromptId(id); setIsEditing(false); setCurrentView("library"); }}
               onCreatePrompt={handleOpenNewEditor}
               onNavigateToLibrary={(folderId) => { if (folderId) setSelectedFolder(folderId); setCurrentView("library"); }}
+              onNavigateToInsights={() => setCurrentView("insights")}
               onSelectTag={(tag) => {
+                setSelectedTags([tag]);
                 setTagFilter(tag);
                 setSelectedFolder("all");
                 setCurrentView("library");
                 showToast(`סינון לפי תגית #${tag}`, "info");
               }}
+              onCopyPrompt={handleCopy}
+              copiedPromptId={copiedCardId}
               powerSaveMode={battery.powerSaveMode}
               togglePowerSaveMode={battery.togglePowerSaveMode}
+              onSaveReminder={handleSaveReminder}
+              onOpenRemindersModal={() => setIsRemindersModalOpen(true)}
+              onNavigateToCalendar={() => setCurrentView('calendar')}
+              onNavigateToWorkflows={() => setCurrentView('workflows')}
+              onOpenCoach={() => {
+                const target = selectedPrompt || prompts[0];
+                if (target) {
+                  setCoachTarget({
+                    id: target.id,
+                    title: target.title,
+                    content: target.content,
+                    platform: target.platform,
+                  });
+                } else {
+                  showToast('צור פרומפט ראשון כדי להפעיל את מאמן ה-AI', 'info');
+                }
+              }}
+              onNavigateToCommunityPacks={() => {
+                setCommunityInitialTab('packs');
+                setCurrentView('community');
+              }}
+              onOpenCommandPalette={() => setIsPaletteOpen(true)}
             />
           </div>
         ) : currentView === "insights" ? (
-          <div className="flex-1 overflow-y-auto p-8">
+          <div className="flex-1 overflow-y-auto p-4 md:p-8 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-8">
             <InsightsDashboard 
               prompts={prompts} 
               platforms={PLATFORMS} 
-              folders={folders} 
+              folders={folders}
+              categories={categories}
               language={appLanguage} 
               powerSaveMode={battery.powerSaveMode}
               togglePowerSaveMode={battery.togglePowerSaveMode}
+              onSelectPrompt={(id) => { setSelectedPromptId(id); setIsEditing(false); setCurrentView("library"); }}
             />
           </div>
         ) : currentView === "templates" ? (
-          <div className="flex-1 overflow-y-auto p-4 md:p-8">
-            <TemplatesGallery onImport={(template) => {
-              setEditingPrompt({...template, isAIOptimized: true});
-              setIsEditing(true);
-              setSelectedPromptId(null);
-              setCurrentView("library");
-            }} />
+          <div className="flex-1 overflow-y-auto p-4 md:p-8 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-8">
+            <TemplatesGallery
+              onImport={(template) => {
+                setEditingPrompt({...template, isAIOptimized: true});
+                setIsEditing(true);
+                setSelectedPromptId(null);
+                setCurrentView("library");
+              }}
+              onShowToast={showToast}
+            />
           </div>
         ) : currentView === "workflows" ? (
-          <div className="flex-1 p-0 overflow-hidden">
-            <VisualWorkflow prompts={prompts} />
+          <div className="flex-1 p-0 overflow-hidden pb-[calc(4.25rem+env(safe-area-inset-bottom))] md:pb-0">
+            <VisualWorkflow
+              prompts={prompts}
+              onShowToast={showToast}
+              onSelectPrompt={(id) => {
+                setSelectedPromptId(id);
+                setIsEditing(false);
+                setCurrentView("library");
+              }}
+              onOpenCoach={(p) => setCoachTarget(p)}
+              onSavePromptAsNew={(data) => {
+                handleSave({
+                  title: data.title,
+                  content: data.content,
+                  description: data.description,
+                  tags: data.tags || ['שרשרת-AI'],
+                  platform: data.platform || 'Gemini',
+                });
+                showToast(`נשמר לספרייה: "${data.title}"`, "success");
+              }}
+            />
+          </div>
+        ) : currentView === "calendar" ? (
+          <div className="flex-1 flex overflow-hidden pb-[calc(4.25rem+env(safe-area-inset-bottom))] md:pb-0">
+            <PromptCalendarView 
+              prompts={prompts}
+              folders={folders}
+              platforms={PLATFORMS}
+              onSelectPrompt={(id) => { setSelectedPromptId(id); setIsEditing(false); setCurrentView("library"); }}
+              onEditPrompt={(p) => { setEditingPrompt(p); setIsEditing(true); setSelectedPromptId(null); setCurrentView("library"); }}
+              onSaveReminder={handleSaveReminder}
+              onUpdateDueDate={(promptId, dueDate) => updatePromptField(promptId, { dueDate })}
+              onOpenQuickReminder={(p) => setQuickReminderPrompt(p)}
+              onShowToast={showToast}
+              onBackToLibrary={() => setCurrentView("library")}
+            />
+          </div>
+        ) : currentView === "vault3d" ? (
+          <div className="flex-1 h-full overflow-hidden pb-[calc(4.25rem+env(safe-area-inset-bottom))] md:pb-0">
+            <PromptVault3DScene
+              prompts={prompts}
+              language={appLanguage}
+              onSelectPrompt={(id) => { setSelectedPromptId(id); setIsEditing(false); setCurrentView("library"); }}
+              onCopyPrompt={handleCopy}
+              copiedPromptId={copiedCardId}
+              powerSaveMode={battery.powerSaveMode}
+            />
+          </div>
+        ) : currentView === "architecture" ? (
+          <div className="flex-1 overflow-y-auto pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-8">
+            <ArchitectureAndI18nHub
+              user={user}
+              promptsCount={prompts.length}
+              foldersCount={folders.length}
+              language={appLanguage}
+              onChangeLanguage={setAppLanguage}
+              onOpenAuth={() => setIsAuthModalOpen(true)}
+              onManualSync={handleManualSync}
+              lastSyncTime={lastSyncTime}
+              syncStatus={syncStatus}
+              onShowToast={showToast}
+              onOpen3DVault={() => setCurrentView("vault3d")}
+            />
+          </div>
+        ) : currentView === "telegram" ? (
+          <div className="flex-1 overflow-y-auto pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-8">
+            <TelegramBotSettingsView
+              appLanguage={appLanguage}
+              folders={folders}
+              categories={categories}
+              allTags={allTags}
+              onSavePrompt={handleSave}
+              onCreateCategoryByName={handleCreateCategoryByName}
+              showToast={showToast}
+              onPendingCountChange={setPendingIntakeCount}
+              initialSharedText={sharedIntakeText}
+              onClearInitialSharedText={() => setSharedIntakeText("")}
+            />
           </div>
         ) : (
           <>
             {/* List View */}
-            <div className={`flex flex-col border-l border-slate-200 dark:border-white/10 bg-white dark:bg-[#111] transition-all duration-300 ${selectedPromptId || isEditing ? "hidden md:flex w-80 shrink-0" : "flex-1"} ${(isFullscreen || isReadingMode) ? "!hidden" : ""}`}>
-              <div className={`p-4 border-b border-slate-200 dark:border-white/10 ${!selectedPromptId && !isEditing ? "md:p-8" : ""}`}>
+            <div className={`flex flex-col min-w-0 border-e border-slate-200 dark:border-white/10 bg-white dark:bg-[#111] transition-all duration-300 ${selectedPromptId || isEditing ? "hidden md:flex w-80 shrink-0" : "flex-1"} ${(isFullscreen || isReadingMode) ? "!hidden" : ""}`}>
+              <div className={`px-3 py-2.5 sm:p-4 border-b border-slate-200 dark:border-white/10 ${!selectedPromptId && !isEditing ? (isCleanFocusMode ? "md:px-8 md:py-5" : "md:px-8 md:py-6") : ""}`}>
                 {!selectedPromptId && !isEditing && (
-                  <div className="flex items-center justify-between mb-6">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400">
+                  <div className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 md:mb-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="hidden md:flex w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
                         {selectedFolder === "all" ? <FolderOpen className="w-5 h-5" /> : 
                          selectedFolder === "favorites" ? <Heart className="w-5 h-5 text-red-500" /> : 
                          selectedFolder === "archive" ? <Download className="w-5 h-5" /> : 
@@ -2677,54 +3869,266 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                          selectedFolder.startsWith("smart-tag:") ? <Tags className="w-5 h-5 text-purple-600 dark:text-purple-400" /> : 
                          <FolderIcon className="w-5 h-5" />}
                       </div>
-                      <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-                        {selectedFolder === "all" ? "כל הפרומפטים" : 
-                         selectedFolder === "favorites" ? "מועדפים" : 
-                         selectedFolder === "archive" ? "ארכיון" : 
-                         selectedFolder === "community" ? "תבניות קהילה" : 
-                         selectedFolder === "type:image" ? "פרומפטי תמונות AI" : 
-                         selectedFolder === "type:code" ? "פרומפטי קוד ותכנות" : 
-                         selectedFolder === "type:text" ? "פרומפטי טקסט (LLM)" : 
-                         selectedFolder.startsWith("smart-tag:") ? `תגית: ${selectedFolder.replace("smart-tag:", "")}` : 
-                         folders.find(f => f.id === selectedFolder)?.name || "ספריה"}
-                      </h2>
+                      <div className="min-w-0 flex items-baseline md:block gap-2">
+                        <h2 className="text-lg md:text-2xl font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                          {selectedFolder === "all" ? "כל הפרומפטים" : 
+                           selectedFolder === "favorites" ? "מועדפים" : 
+                           selectedFolder === "archive" ? "ארכיון" : 
+                           selectedFolder === "community" ? "תבניות קהילה" : 
+                           selectedFolder === "type:image" ? "פרומפטי תמונות AI" : 
+                           selectedFolder === "type:code" ? "פרומפטי קוד ותכנות" : 
+                           selectedFolder === "type:text" ? "פרומפטי טקסט (LLM)" : 
+                           selectedFolder.startsWith("smart-tag:") ? `תגית: ${selectedFolder.replace("smart-tag:", "")}` : 
+                           folders.find(f => f.id === selectedFolder)?.name || "ספריה"}
+                        </h2>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums flex items-center gap-1.5 shrink-0">
+                          <span>{filteredPrompts.length}</span>
+                          <span className="hidden md:inline">פרומפטים</span>
+                          {isCleanFocusMode && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-indigo-600 dark:text-indigo-400 font-semibold">מיקוד</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </div>
                     {selectedFolder !== "community" && (
-                      <div className="flex items-center gap-2">
-                        {/* Reminders Bell Button */}
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        {/* Quick New Prompt CTA when sidebar is tucked away in Clean Focus Mode */}
+                        {isCleanFocusMode && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPrompt({});
+                              setIsEditing(true);
+                              setSelectedPromptId(null);
+                            }}
+                            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                          >
+                            <Plus className="w-4 h-4 shrink-0" />
+                            <span className="hidden sm:inline">פרומפט חדש</span>
+                          </button>
+                        )}
+
+                        {/* Clean Workspace Focus Mode Toggle (Desktop — mobile already has it in top app bar) */}
                         <button
                           type="button"
-                          onClick={() => setIsRemindersModalOpen(true)}
-                          className="relative p-2 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 rounded-xl transition-colors text-slate-600 dark:text-slate-400"
-                          title="מרכז תזכורות ומשימות"
+                          onClick={toggleCleanFocusMode}
+                          aria-pressed={isCleanFocusMode}
+                          className={`hidden md:inline-flex min-h-[36px] items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl transition-colors text-xs font-bold whitespace-nowrap border ${
+                            isCleanFocusMode
+                              ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700 shadow-xs'
+                              : 'bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 border-transparent'
+                          }`}
+                          title="מצב מיקוד נקי (Alt+F) — מסתיר סרגלים וכלים משניים"
                         >
-                          <Bell className="w-4 h-4 text-amber-500" />
-                          {totalRemindersCount > 0 && (
-                            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-indigo-600 text-white text-[10px] font-black flex items-center justify-center">
-                              {totalRemindersCount}
-                            </span>
+                          <Focus className="w-4 h-4 shrink-0" />
+                          <span className="hidden sm:inline">
+                            {isCleanFocusMode ? 'יציאה ממיקוד' : 'מצב מיקוד'}
+                          </span>
+                        </button>
+
+                        {/* View Mode Switcher (Desktop inline — mobile switches cleanly inside MobileFilterSheet) */}
+                        <div className="hidden md:flex bg-slate-100 dark:bg-white/5 p-1 rounded-xl">
+                          <button type="button" title="תצוגת גריד" aria-label="תצוגת גריד" onClick={() => setViewMode('grid')} className={`min-h-[34px] min-w-[34px] flex items-center justify-center p-1.5 rounded-lg transition-colors active:scale-95 ${viewMode === 'grid' ? 'bg-white dark:bg-[#222634] shadow-sm text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}`}><LayoutGrid className="w-4 h-4" /></button>
+                          <button type="button" title="תצוגת רשימה" aria-label="תצוגת רשימה" onClick={() => setViewMode('list')} className={`min-h-[34px] min-w-[34px] flex items-center justify-center p-1.5 rounded-lg transition-colors active:scale-95 ${viewMode === 'list' ? 'bg-white dark:bg-[#222634] shadow-sm text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}`}><List className="w-4 h-4" /></button>
+                          <button type="button" title="תצוגת לוח קנבן (Kanban)" aria-label="תצוגת לוח קנבן" onClick={() => setViewMode('kanban')} className={`min-h-[34px] min-w-[34px] flex items-center justify-center p-1.5 rounded-lg transition-colors active:scale-95 ${viewMode === 'kanban' ? 'bg-white dark:bg-[#222634] shadow-sm text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}`}><Kanban className="w-4 h-4" /></button>
+                        </div>
+
+                        {/* Quick Dark / Light Mode Toggle (Desktop — mobile already has it in top app bar) */}
+                        <button
+                          type="button"
+                          onClick={handleForceToggleTheme}
+                          className="hidden md:inline-flex min-h-[36px] min-w-[36px] items-center justify-center px-2.5 py-1.5 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 rounded-xl transition-colors text-slate-700 dark:text-slate-200 text-xs font-bold whitespace-nowrap"
+                          title={isCurrentlyDark ? 'עבור למצב בהיר' : 'עבור למצב כהה'}
+                          aria-label={isCurrentlyDark ? 'עבור למצב בהיר' : 'עבור למצב כהה'}
+                        >
+                          {isCurrentlyDark ? (
+                            <Sun className="w-4 h-4 text-amber-400 shrink-0" />
+                          ) : (
+                            <Moon className="w-4 h-4 text-indigo-600 shrink-0" />
                           )}
                         </button>
 
-                        {/* Categories Manager Button */}
-                        <button
-                          type="button"
-                          onClick={() => setIsManageCategoriesOpen(true)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 rounded-xl transition-colors text-slate-600 dark:text-slate-400 text-xs font-bold"
-                          title="ניהול קטגוריות"
-                        >
-                          <Layers className="w-4 h-4 text-indigo-500" />
-                          <span className="hidden sm:inline">קטגוריות</span>
-                        </button>
+                        {/* Consolidated Power Tools Overflow Menu */}
+                        <div className="relative" ref={libraryToolsMenuRef}>
+                          <button
+                            type="button"
+                            onClick={() => setIsLibraryToolsMenuOpen((prev) => !prev)}
+                            aria-expanded={isLibraryToolsMenuOpen}
+                            aria-haspopup="menu"
+                            className={`relative min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl transition-colors active:scale-95 text-xs font-bold whitespace-nowrap ${
+                              isLibraryToolsMenuOpen
+                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                                : 'bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'
+                            }`}
+                            title="כלים נוספים, ייצוא וניהול ספרייה"
+                            aria-label="תפריט כלים נוספים"
+                          >
+                            <MoreHorizontal className="w-4 h-4 shrink-0" />
+                            <span className="hidden lg:inline">כלים</span>
+                            {totalRemindersCount > 0 && (
+                              <span className="absolute -top-1 -end-1 min-w-[16px] h-4 px-1 rounded-full bg-indigo-600 text-white text-[10px] font-black flex items-center justify-center tabular-nums">
+                                {totalRemindersCount}
+                              </span>
+                            )}
+                          </button>
 
-                        <div className="flex bg-slate-100 dark:bg-white/5 p-1 rounded-xl">
-                          <button title="תצוגת גריד" onClick={() => setViewMode('grid')} className={`p-1.5 rounded-lg transition-colors ${viewMode === 'grid' ? 'bg-white dark:bg-[#222] shadow-sm text-blue-600' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}`}><LayoutGrid className="w-4 h-4" /></button>
-                          <button title="תצוגת רשימה" onClick={() => setViewMode('list')} className={`p-1.5 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-white dark:bg-[#222] shadow-sm text-blue-600' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}`}><List className="w-4 h-4" /></button>
-                          
+                          {isLibraryToolsMenuOpen && (
+                            <div
+                              role="menu"
+                              className="absolute end-0 top-full mt-2 w-60 max-h-[70dvh] overflow-y-auto overscroll-contain bg-white dark:bg-[#18181b] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl p-1.5 z-[70] text-xs font-semibold space-y-0.5 text-start"
+                            >
+                              <div className="px-2.5 py-1 text-[11px] font-bold text-slate-400">
+                                ניהול וארגון
+                              </div>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  setIsRemindersModalOpen(true);
+                                }}
+                                className="w-full min-h-[44px] md:min-h-[36px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <Bell className="w-4 h-4 text-amber-500 shrink-0" />
+                                  <span>מרכז תזכורות ומשימות</span>
+                                </span>
+                                {totalRemindersCount > 0 && (
+                                  <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                                    {totalRemindersCount}
+                                  </span>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  setIsManageCategoriesOpen(true);
+                                }}
+                                className="w-full min-h-[44px] md:min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                <Layers className="w-4 h-4 text-indigo-500 shrink-0" />
+                                <span>ניהול קטגוריות</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  setIsBulkOrganizerOpen(true);
+                                }}
+                                className="w-full min-h-[44px] md:min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                <Wand2 className="w-4 h-4 text-purple-500 shrink-0" />
+                                <span>ארגון ספרייה ב-AI</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  setIsAdvancedSearchOpen(true);
+                                }}
+                                className="w-full min-h-[44px] md:min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                <SlidersHorizontal className="w-4 h-4 text-blue-500 shrink-0" />
+                                <span>חיפוש מתקדם</span>
+                              </button>
+
+                              <div className="my-1 border-t border-slate-100 dark:border-white/10" />
+                              <div className="px-2.5 py-1 text-[11px] font-bold text-slate-400">
+                                ייצוא וגיבוי
+                              </div>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  handleOpenBatchExport(selectedFolder !== 'all' && !selectedFolder.includes(':') ? selectedFolder : undefined);
+                                }}
+                                className="w-full min-h-[44px] md:min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                <FileText className="w-4 h-4 text-purple-500 shrink-0" />
+                                <span>ייצוא תיקייה ל-PDF</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  handleExportCSV();
+                                }}
+                                className="w-full min-h-[44px] md:min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                <FileSpreadsheet className="w-4 h-4 text-emerald-500 shrink-0" />
+                                <span>ייצוא כל הפרומפטים ל-CSV</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  handleExportAll();
+                                }}
+                                className="w-full min-h-[44px] md:min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                <Download className="w-4 h-4 text-slate-500 shrink-0" />
+                                <span>גיבוי מלא (JSON)</span>
+                              </button>
+
+                              <div className="my-1 border-t border-slate-100 dark:border-white/10" />
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  toggleCleanFocusMode();
+                                }}
+                                className="md:hidden w-full min-h-[44px] flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                <Focus className="w-4 h-4 text-indigo-500 shrink-0" />
+                                <span>{isCleanFocusMode ? 'יציאה ממצב מיקוד' : 'מצב מיקוד נקי'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  setIsFullscreen(!isFullscreen);
+                                }}
+                                className="hidden md:flex w-full min-h-[36px] items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                {isFullscreen ? <Minimize2 className="w-4 h-4 text-slate-500 shrink-0" /> : <Maximize2 className="w-4 h-4 text-slate-500 shrink-0" />}
+                                <span>{isFullscreen ? 'יציאה ממסך מלא' : 'תצוגת מסך מלא'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setIsLibraryToolsMenuOpen(false);
+                                  setIsSettingsModalOpen(true);
+                                }}
+                                className="w-full min-h-[44px] md:min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              >
+                                <Settings className="w-4 h-4 text-slate-500 shrink-0" />
+                                <span>הגדרות מערכת</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        <button onClick={() => setIsFullscreen(!isFullscreen)} className="p-2 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 rounded-xl transition-colors text-slate-600 dark:text-slate-400">
-                          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-                        </button>
                       </div>
                     )}
                   </div>
@@ -2749,45 +4153,55 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                             handleSearchSubmit(searchQuery);
                           }
                         }}
-                        className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl ps-10 pe-10 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-500/50 text-slate-900 dark:text-white"
+                        className="w-full min-h-[44px] bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl ps-10 pe-11 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-500/50 text-slate-900 dark:text-white"
                       />
                       {searchQuery && (
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
-                          className="absolute end-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                          className="absolute end-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 active:scale-95 transition-colors"
                           title={t('search.clearFilters')}
+                          aria-label={t('search.clearFilters')}
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <X className="w-4 h-4" />
                         </button>
                       )}
 
                       {/* Live Quick Access Results & Recent Searches Dropdown */}
                       {isSearchFocused && (
-                        <div className="absolute left-0 right-0 top-full mt-2 bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl z-[70] overflow-hidden max-h-96 flex flex-col">
+                        <div className="absolute left-0 right-0 top-full mt-2 bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl z-[70] overflow-hidden max-h-[60dvh] sm:max-h-96 flex flex-col">
                           {searchQuery.trim().length > 0 ? (
-                            <div className="overflow-y-auto divide-y divide-slate-100 dark:divide-white/5">
+                            <div className="overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-white/5">
                               <div className="px-4 py-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider bg-slate-50 dark:bg-[#111] flex items-center justify-between">
                                 <span>תוצאות מהירות ({filteredPrompts.slice(0, 5).length})</span>
                                 <span className="text-[10px] text-indigo-500 font-bold">לחץ לגישה מיידית</span>
                               </div>
-                              {filteredPrompts.slice(0, 5).map(p => {
+                              {filteredPrompts.slice(0, 6).map(p => {
                                 const pCat = p.categories && p.categories.length > 0 
                                   ? categories.find(c => c.id === p.categories![0] || c.name === p.categories![0])
                                   : null;
+                                const matchMeta = searchScoreMap.get(p.id);
+                                const FIELD_HE: Record<SearchMatchField, string> = {
+                                  title: 'כותרת',
+                                  tags: 'תגית',
+                                  category: 'קטגוריה',
+                                  description: 'תיאור',
+                                  content: 'תוכן',
+                                  platform: 'פלטפורמה',
+                                };
                                 return (
                                   <div
                                     key={p.id}
-                                    onMouseDown={() => {
+                                    onPointerDown={() => {
                                       setSelectedPromptId(p.id);
                                       setIsEditing(false);
                                       setCurrentView("library");
                                       setIsSearchFocused(false);
                                     }}
-                                    className="p-3 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 cursor-pointer flex items-center justify-between gap-3 text-xs transition-colors"
+                                    className="min-h-[44px] p-3 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 cursor-pointer flex items-center justify-between gap-3 text-xs transition-colors"
                                   >
                                     <div className="min-w-0">
-                                      <div className="font-bold text-slate-900 dark:text-white truncate text-xs flex items-center gap-1.5">
+                                      <div className="font-bold text-slate-900 dark:text-white truncate text-xs flex items-center gap-1.5 flex-wrap">
                                         <span>{p.title}</span>
                                         {pCat && (
                                           <span 
@@ -2797,6 +4211,11 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                                             {pCat.name}
                                           </span>
                                         )}
+                                        {matchMeta?.matchedIn.slice(0, 2).map(m => (
+                                          <span key={m} className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300 text-[9px] font-bold">
+                                            {FIELD_HE[m]}
+                                          </span>
+                                        ))}
                                       </div>
                                       <p className="text-[11px] text-slate-500 truncate mt-0.5">
                                         {p.content}
@@ -2814,24 +4233,24 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                                 </div>
                               )}
                               <div 
-                                onMouseDown={() => {
+                                onPointerDown={() => {
                                   setIsAdvancedSearchOpen(true);
                                   setIsSearchFocused(false);
                                 }}
-                                className="p-2.5 bg-slate-50 dark:bg-[#111] hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer text-center text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center justify-center gap-1.5"
+                                className="min-h-[44px] p-2.5 bg-slate-50 dark:bg-[#111] hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer text-center text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center justify-center gap-1.5"
                               >
                                 <SlidersHorizontal className="w-3.5 h-3.5" />
                                 <span>פתח בחלונית חיפוש מתקדם...</span>
                               </div>
                             </div>
                           ) : recentSearches.length > 0 ? (
-                            <div>
+                            <div className="overflow-y-auto overscroll-contain">
                               <div className="px-4 py-2 text-xs font-bold text-slate-400 uppercase tracking-wider bg-slate-50 dark:bg-[#111]">{t('search.recentSearches')}</div>
                               {recentSearches.map((search, idx) => (
                                 <div 
                                   key={idx} 
-                                  className="px-4 py-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5 flex items-center gap-3 border-t border-slate-100 dark:border-white/5 text-sm"
-                                  onMouseDown={() => {
+                                  className="min-h-[44px] px-4 py-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5 flex items-center gap-3 border-t border-slate-100 dark:border-white/5 text-sm"
+                                  onPointerDown={() => {
                                     setSearchQuery(search);
                                     setIsSearchFocused(false);
                                   }}
@@ -2846,22 +4265,32 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                       )}
                     </div>
 
-                    {/* Advanced Search Button */}
+                    {/* Desktop Compact Filters & Sort Drawer Toggle */}
                     <button
                       type="button"
-                      onClick={() => setIsAdvancedSearchOpen(true)}
-                      className="px-3.5 py-2.5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/60 bg-indigo-50/70 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center gap-1.5 transition-all shrink-0 shadow-2xs"
-                      title="חיפוש מתקדם לפי מילות מפתח, תגיות, קטגוריות ותיקיות"
+                      onClick={() => setIsDesktopFiltersOpen((prev) => !prev)}
+                      aria-expanded={isDesktopFiltersOpen}
+                      className={`hidden md:inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors shrink-0 whitespace-nowrap ${
+                        isDesktopFiltersOpen || activeFilterCount > 0 || sortOrder !== 'recent'
+                          ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300'
+                          : 'bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                      }`}
+                      title="הצג או הסתר מסננים ומיון"
                     >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                      <span className="hidden sm:inline">חיפוש מתקדם</span>
+                      <Filter className="w-3.5 h-3.5 shrink-0" />
+                      <span>סינון ומיון</span>
+                      {activeFilterCount > 0 && (
+                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                          {activeFilterCount}
+                        </span>
+                      )}
                     </button>
 
                     {/* Mobile Filters & Sort Bottom Sheet Trigger */}
                     <button
                       type="button"
                       onClick={() => setIsMobileFilterOpen(true)}
-                      className={`md:hidden px-3.5 py-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold shrink-0 transition-all ${
+                      className={`md:hidden min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center gap-1.5 text-xs font-bold shrink-0 active:scale-95 transition-all ${
                         activeFilterCount > 0 
                           ? 'bg-blue-50 border-blue-300 text-blue-600 dark:bg-blue-900/30 dark:border-blue-700 dark:text-blue-400 shadow-xs' 
                           : 'bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
@@ -2871,25 +4300,57 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                       <Filter className="w-4 h-4" />
                       <span>סננים</span>
                       {activeFilterCount > 0 && (
-                        <span className="w-4.5 h-4.5 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center font-bold">
+                        <span className="min-w-[20px] h-[20px] px-1 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center font-bold tabular-nums">
                           {activeFilterCount}
                         </span>
                       )}
                     </button>
                   </div>
 
-                  {/* Mobile Quick Category / Type Pills */}
-                  <div className="md:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+                  {/* Full-Text Search Scope Toggle (visible when typing or scoped) */}
+                  {(searchQuery.trim().length > 0 || searchScope !== 'all') && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                      <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 overflow-x-auto no-scrollbar max-w-full">
+                        <span className="px-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                          חיפוש ב:
+                        </span>
+                        {([
+                          { id: 'all', label: 'הכל' },
+                          { id: 'content', label: 'טקסט הפרומפט' },
+                          { id: 'title', label: 'כותרת בלבד' },
+                        ] as const).map(opt => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setSearchScope(opt.id)}
+                            className={`px-2.5 py-1 min-h-[40px] sm:min-h-[30px] rounded-lg text-xs sm:text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+                              searchScope === opt.id
+                                ? 'bg-white dark:bg-[#222] text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold tabular-nums">
+                        נמצאו {filteredPrompts.length} פרומפטים תואמים
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Mobile Single-Line Quick Filter Strip (All, Favorites, Categories — replaces 3 stacked mobile bars) */}
+                  <div className="md:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-strip-x touch-pan-x snap-x -mx-3 px-3">
                     <button
                       type="button"
                       onClick={() => {
-                        if (selectedFolder.startsWith("type:") || favoriteOnlyFilter) {
-                          if (selectedFolder.startsWith("type:")) setSelectedFolder("all");
-                          setFavoriteOnlyFilter(false);
-                        }
+                        if (selectedFolder.startsWith("type:")) setSelectedFolder("all");
+                        setFavoriteOnlyFilter(false);
+                        setSelectedCategory(null);
+                        setCategoryFilter("all");
                       }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition-all ${
-                        !selectedFolder.startsWith("type:") && !favoriteOnlyFilter
+                      className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0 snap-start active:scale-95 transition-all whitespace-nowrap ${
+                        !selectedFolder.startsWith("type:") && !favoriteOnlyFilter && !selectedCategory && categoryFilter === "all"
                           ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
                           : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400'
                       }`}
@@ -2900,7 +4361,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                     <button
                       type="button"
                       onClick={() => setFavoriteOnlyFilter(!favoriteOnlyFilter)}
-                      className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition-all ${
+                      className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 snap-start active:scale-95 transition-all whitespace-nowrap ${
                         favoriteOnlyFilter
                           ? 'bg-amber-500 text-white shadow-xs'
                           : 'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300'
@@ -2910,88 +4371,43 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                       <span>מועדפים</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFolder(selectedFolder === 'type:text' ? 'all' : 'type:text')}
-                      className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition-all ${
-                        selectedFolder === 'type:text'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>טקסט</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFolder(selectedFolder === 'type:image' ? 'all' : 'type:image')}
-                      className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition-all ${
-                        selectedFolder === 'type:image'
-                          ? 'bg-purple-600 text-white shadow-xs'
-                          : 'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>תמונות</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFolder(selectedFolder === 'type:code' ? 'all' : 'type:code')}
-                      className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition-all ${
-                        selectedFolder === 'type:code'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <Code2 className="w-3.5 h-3.5" />
-                      <span>קוד</span>
-                    </button>
+                    {categories.map((cat) => {
+                      const activeCat = selectedCategory || categoryFilter;
+                      const isCatSelected = activeCat === cat.id || activeCat === cat.name;
+                      const shortName = cat.name.replace(/\s*\([^)]*\)/, '');
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedCategory(null);
+                            setCategoryFilter(isCatSelected ? 'all' : cat.id);
+                          }}
+                          className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 snap-start active:scale-95 transition-all border whitespace-nowrap ${
+                            isCatSelected
+                              ? 'shadow-xs'
+                              : 'bg-slate-100/90 dark:bg-white/5 border-transparent text-slate-700 dark:text-slate-300'
+                          }`}
+                          style={
+                            isCatSelected
+                              ? {
+                                  backgroundColor: `${cat.color}18`,
+                                  borderColor: cat.color,
+                                  color: cat.color,
+                                }
+                              : undefined
+                          }
+                        >
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
+                          <span>{shortName}</span>
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  {/* Desktop Quick Tag Chips Row */}
-                  {topTagsWithCounts.length > 0 && (
-                    <div className="hidden md:flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider shrink-0 me-1">
-                        {t('search.tagFilter')}:
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setTagFilter('all')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 transition-all ${
-                          tagFilter === 'all'
-                            ? 'bg-blue-600 text-white shadow-xs'
-                            : 'bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        {t('library.allTags')}
-                      </button>
-                      {topTagsWithCounts.map(([tag, count]) => {
-                        const isSelected = tagFilter === tag;
-                        return (
-                          <button
-                            type="button"
-                            key={tag}
-                            onClick={() => setTagFilter(isSelected ? 'all' : tag)}
-                            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 transition-all ${
-                              isSelected
-                                ? 'bg-blue-600 text-white shadow-xs'
-                                : 'bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300'
-                            }`}
-                          >
-                            <span>#{tag}</span>
-                            <span className={`text-[10px] px-1 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-500 dark:text-slate-400'}`}>
-                              {count}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Desktop Advanced Filters & Sorting Controls */}
-                  <div className="hidden md:flex items-center justify-between gap-2 flex-wrap pt-1">
+                  {/* Desktop Advanced Filters & Sorting Controls (On-Demand Collapsible) */}
+                  {isDesktopFiltersOpen && (
+                  <div className="hidden md:flex items-center justify-between gap-2 flex-wrap pt-1.5 border-t border-slate-100 dark:border-white/5">
                     <div className="flex items-center gap-2 flex-wrap">
                       {/* Prompt Type Filter Dropdown */}
                       <div className="relative shrink-0">
@@ -3032,8 +4448,15 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                       {/* Tag Dropdown Combobox */}
                       <TagCombobox 
                         tags={Array.from(new Set(prompts.flatMap(p => p.tags || []))).filter(Boolean)} 
-                        selectedTag={tagFilter} 
-                        onSelectTag={setTagFilter} 
+                        selectedTag={effectiveSelectedTags[0] || tagFilter} 
+                        onSelectTag={(next) => {
+                          if (next === 'all') {
+                            setSelectedTags([]);
+                            setTagFilter('all');
+                          } else {
+                            handleToggleTagFilter(next);
+                          }
+                        }} 
                       />
 
                       {/* Favorites-Only Toggle Button */}
@@ -3066,12 +4489,13 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                       >
                         <Filter className="w-3.5 h-3.5" />
                         <span className="hidden sm:inline">{t('search.sortOrder')}</span>
-                        {sortOrder !== 'recent' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />}
+                        {sortOrder !== 'recent' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
                       </button>
                       {showFilters && (
-                        <div className="absolute left-0 top-full mt-2 w-52 bg-white/95 dark:bg-[#1a1a1a]/95 backdrop-blur-xl border border-slate-200/60 dark:border-white/10 rounded-2xl shadow-2xl p-2 z-[60]">
+                        <div className="absolute end-0 top-full mt-2 w-52 bg-white/95 dark:bg-[#1a1a1a]/95 backdrop-blur-xl border border-slate-200/60 dark:border-white/10 rounded-2xl shadow-2xl p-2 z-[60]">
                           <div className="text-[10px] font-bold text-slate-400 mb-1.5 px-3 py-1 uppercase tracking-wider">{t('search.sortOrder')}</div>
                           <button onClick={() => { setSortOrder('relevance'); setShowFilters(false); }} className={`w-full text-start px-3 py-2 rounded-xl text-xs font-semibold transition-all ${sortOrder === 'relevance' ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400' : 'hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300'}`}>הכי רלוונטי (Relevance)</button>
+                          <button onClick={() => { setSortOrder('most_used'); setShowFilters(false); }} className={`w-full text-start px-3 py-2 rounded-xl text-xs font-semibold transition-all ${sortOrder === 'most_used' ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 font-bold' : 'hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300'}`}>הכי הרבה בשימוש (Most Used)</button>
                           <button onClick={() => { setSortOrder('recent'); setShowFilters(false); }} className={`w-full text-start px-3 py-2 rounded-xl text-xs font-semibold transition-all ${sortOrder === 'recent' ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400' : 'hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300'}`}>{t('search.sortRecent')}</button>
                           <button onClick={() => { setSortOrder('created'); setShowFilters(false); }} className={`w-full text-start px-3 py-2 rounded-xl text-xs font-semibold transition-all ${sortOrder === 'created' ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400' : 'hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300'}`}>{t('search.sortCreated')}</button>
                           <button onClick={() => { setSortOrder('alpha'); setShowFilters(false); }} className={`w-full text-start px-3 py-2 rounded-xl text-xs font-semibold transition-all ${sortOrder === 'alpha' ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400' : 'hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300'}`}>{t('search.sortAlpha')}</button>
@@ -3081,51 +4505,85 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                       )}
                     </div>
                   </div>
+                  )}
 
                   {/* Active Filters & Counter Banner */}
-                  {(searchQuery || tagFilter !== 'all' || categoryFilter !== 'all' || favoriteOnlyFilter) && (
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-white/5 text-xs">
+                  {(searchQuery || effectiveSelectedTags.length > 0 || categoryFilter !== 'all' || selectedCategory || favoriteOnlyFilter) && (
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-white/5 text-xs">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-bold text-slate-400 text-[11px]">{t('search.activeFilters')}:</span>
                         {searchQuery && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-medium">
-                            "{searchQuery}"
-                            <button onClick={() => setSearchQuery('')}><X className="w-3 h-3" /></button>
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            className="min-h-[38px] md:min-h-[28px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-medium active:scale-95 transition-transform"
+                            aria-label={`הסר חיפוש ${searchQuery}`}
+                          >
+                            <span>&quot;{searchQuery}&quot;</span>
+                            <X className="w-3.5 h-3.5" />
+                          </button>
                         )}
-                        {categoryFilter !== 'all' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-medium">
-                            {categoryFilter}
-                            <button onClick={() => setCategoryFilter('all')}><X className="w-3 h-3" /></button>
-                          </span>
+                        {(selectedCategory || categoryFilter !== 'all') && (
+                          <button
+                            type="button"
+                            onClick={() => { setSelectedCategory(null); setCategoryFilter('all'); }}
+                            className="min-h-[38px] md:min-h-[28px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-medium active:scale-95 transition-transform"
+                            aria-label="הסר סינון קטגוריה"
+                          >
+                            <span>{categories.find(c => c.id === (selectedCategory || categoryFilter))?.name || selectedCategory || categoryFilter}</span>
+                            <X className="w-3.5 h-3.5" />
+                          </button>
                         )}
-                        {tagFilter !== 'all' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-medium">
-                            #{tagFilter}
-                            <button onClick={() => setTagFilter('all')}><X className="w-3 h-3" /></button>
-                          </span>
+                        {effectiveSelectedTags.map(tName => (
+                          <button
+                            key={tName}
+                            type="button"
+                            onClick={() => handleToggleTagFilter(tName)}
+                            className="min-h-[38px] md:min-h-[28px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-medium active:scale-95 transition-transform"
+                            aria-label={`הסר תגית ${tName}`}
+                          >
+                            <span>#{tName}</span>
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        ))}
+                        {effectiveSelectedTags.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setTagMatchMode(prev => prev === 'AND' ? 'OR' : 'AND')}
+                            className="min-h-[38px] md:min-h-[28px] px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] active:scale-95 transition-transform"
+                            title="החלף מצב התאמת תגיות"
+                          >
+                            מצב: {tagMatchMode}
+                          </button>
                         )}
                         {favoriteOnlyFilter && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-medium">
-                            ⭐ {t('search.favoritesOnly')}
-                            <button onClick={() => setFavoriteOnlyFilter(false)}><X className="w-3 h-3" /></button>
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setFavoriteOnlyFilter(false)}
+                            className="min-h-[38px] md:min-h-[28px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-medium active:scale-95 transition-transform"
+                            aria-label="הסר סינון מועדפים"
+                          >
+                            <span>⭐ {t('search.favoritesOnly')}</span>
+                            <X className="w-3.5 h-3.5" />
+                          </button>
                         )}
                         <button
                           type="button"
                           onClick={() => {
                             setSearchQuery('');
+                            setSelectedTags([]);
                             setTagFilter('all');
+                            setSelectedCategory(null);
                             setCategoryFilter('all');
                             setFavoriteOnlyFilter(false);
                           }}
-                          className="text-xs text-red-500 hover:text-red-600 font-semibold underline ms-1"
+                          className="min-h-[38px] md:min-h-[28px] px-2.5 py-1 rounded-lg text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 font-semibold active:scale-95 transition-colors"
                         >
                           {t('search.clearFilters')}
                         </button>
                       </div>
 
-                      <span className="text-[11px] font-bold text-slate-400 shrink-0">
+                      <span className="text-[11px] font-bold text-slate-400 shrink-0 tabular-nums">
                         {filteredPrompts.length} {t('search.matchingPrompts')}
                       </span>
                     </div>
@@ -3134,11 +4592,65 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
               </div>
 
               {/* Prompt Library Cards List */}
-              <div className="flex-1 overflow-y-auto p-4 bg-slate-50 dark:bg-[#0a0a0a] pb-24 md:pb-6">
+              <div
+                ref={promptListScrollRef}
+                className="flex-1 overflow-y-auto p-3 sm:p-4 bg-slate-50 dark:bg-[#0a0a0a] pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6"
+              >
+                {/* Category & Multi-Tag Toolbars — Desktop inline; on Mobile cleanly unified in quick strip + MobileFilterSheet */}
+                {(!isCleanFocusMode || isDesktopFiltersOpen) && (
+                  <div className="hidden md:block">
+                    <CategoryAndTagBrowser
+                      categories={categories}
+                      prompts={prompts}
+                      selectedCategory={selectedCategory || categoryFilter}
+                      onSelectCategory={(cat) => { setSelectedCategory(null); setCategoryFilter(cat); }}
+                      selectedTag={tagFilter}
+                      selectedTags={effectiveSelectedTags}
+                      tagMatchMode={tagMatchMode}
+                      onChangeTagMatchMode={setTagMatchMode}
+                      onToggleTag={handleToggleTagFilter}
+                      onClearFilters={() => {
+                        setSelectedCategory(null);
+                        setCategoryFilter('all');
+                        setSelectedTags([]);
+                        setTagFilter('all');
+                        setSearchQuery('');
+                        setFavoriteOnlyFilter(false);
+                      }}
+                      onOpenBulkTagRename={(initialTag) => {
+                        setBulkTagRenameInitialTag(initialTag || null);
+                        setIsBulkTagRenameOpen(true);
+                      }}
+                      filteredCount={filteredPrompts.length}
+                      hideTagsRow
+                    />
+
+                    {/* Dedicated Multi-Select Tag Filtering Toolbar Above the Prompt Grid */}
+                    <MultiTagFilterToolbar
+                      prompts={prompts}
+                      categories={categories}
+                      selectedCategory={selectedCategory || categoryFilter}
+                      selectedTags={effectiveSelectedTags}
+                      tagMatchMode={tagMatchMode}
+                      onChangeTagMatchMode={setTagMatchMode}
+                      onToggleTag={handleToggleTagFilter}
+                      onClearTags={() => {
+                        setSelectedTags([]);
+                        setTagFilter('all');
+                      }}
+                      onOpenBulkTagRename={(initialTag) => {
+                        setBulkTagRenameInitialTag(initialTag || null);
+                        setIsBulkTagRenameOpen(true);
+                      }}
+                      filteredCount={filteredPrompts.length}
+                    />
+                  </div>
+                )}
+
                 {filteredPrompts.length === 0 ? (
                   <div className="bg-slate-50 dark:bg-white/5 border-2 border-dashed border-slate-200 dark:border-white/10 rounded-3xl p-12 text-center flex flex-col items-center justify-center mt-8 max-w-xl mx-auto">
-                    <div className="w-24 h-24 mb-4 relative drop-shadow-md">
-                      <Bot className="w-full h-full text-blue-500 opacity-20" />
+                    <div className="mb-4">
+                      <BrandLogo size="lg" />
                     </div>
                     <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2">{t('library.empty')}</h3>
                     <p className="text-sm text-slate-500 font-medium mb-6">
@@ -3148,295 +4660,116 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                       <Plus className="w-4 h-4" /> {t('library.createNew')}
                     </button>
                   </div>
+                ) : viewMode === 'kanban' ? (
+                  <KanbanBoardView
+                    prompts={filteredPrompts}
+                    folders={folders}
+                    categories={categories}
+                    userId={user?.uid || null}
+                    selectedPromptId={selectedPromptId}
+                    copiedCardId={copiedCardId}
+                    onSelectPrompt={(id) => { setSelectedPromptId(id); setIsEditing(false); }}
+                    onCopy={handleCopy}
+                    onToggleFavorite={toggleFavorite}
+                    onMovePromptStatus={(targetPrompt, nextStatus: PromptWorkflowStatus, targetLabel?: string) => {
+                      const nextFolder =
+                        nextStatus === 'archived'
+                          ? 'archive'
+                          : targetPrompt.folder === 'archive'
+                            ? 'work'
+                            : targetPrompt.folder;
+                      handleSave({
+                        ...targetPrompt,
+                        status: nextStatus,
+                        folder: nextFolder,
+                      });
+                      const defaultStatusLabels: Record<string, string> = {
+                        draft: 'טיוטה',
+                        in_review: 'בבדיקה ועריכה',
+                        ready: 'מוכן לשימוש',
+                        archived: 'ארכיון',
+                      };
+                      const displayLabel = targetLabel || defaultStatusLabels[nextStatus] || nextStatus;
+                      showToast(`הפרומפט הועבר לעמודה "${displayLabel}"`, 'success');
+                    }}
+                    onMovePromptFolder={(targetPrompt, nextFolderId) => {
+                      handleSave({
+                        ...targetPrompt,
+                        folder: nextFolderId,
+                        ...(nextFolderId === 'archive' ? { status: 'archived' as PromptWorkflowStatus } : {}),
+                      });
+                      const targetFolderName =
+                        folders.find((f) => f.id === nextFolderId)?.name || 'ללא תיקייה';
+                      showToast(`הפרומפט הועבר לתיקייה "${targetFolderName}"`, 'success');
+                    }}
+                    onCreatePromptInColumn={(defaults) => {
+                      setEditingPrompt({
+                        ...(defaults.status ? { status: defaults.status } : {}),
+                        ...(defaults.folder !== undefined ? { folder: defaults.folder } : {}),
+                      });
+                      setIsEditing(true);
+                      setSelectedPromptId(null);
+                    }}
+                    onCreateFolderColumn={(name, color) => handleCreateFolder(name, color, true)}
+                    onOpenVersionDiff={(targetPrompt) => {
+                      setVersionDiffPrompt(targetPrompt);
+                      setIsVersionDiffOpen(true);
+                    }}
+                    onShowToast={showToast}
+                  />
                 ) : (
-                  <div className={`grid gap-4 ${viewMode === 'grid' && !selectedPromptId && !isEditing ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4' : 'grid-cols-1'}`}>
-                    {filteredPrompts.map((p, idx) => {
-                      const textToMeasure = p.content || '';
-                      const wordCount = textToMeasure.trim() ? (textToMeasure.trim().match(/\S+/g) || []).length : 0;
-                      const charCount = textToMeasure.length;
-                      const isDragging = draggingPromptId === p.id;
-
-                      return (
-                        <motion.div
-                          layout
-                          initial={{ opacity: 0, y: 15 }}
-                          whileHover={{ y: -2, transition: { duration: 0.15 } }}
-                          whileTap={{ scale: 0.985 }}
-                          animate={
-                            isDragging
-                              ? {
-                                  rotate: [-1.4, 1.4, -1.4, 1.4, 0],
-                                  scale: 1.03,
-                                  transition: { repeat: Infinity, duration: 0.22, ease: "easeInOut" }
-                                }
-                              : { rotate: 0, scale: 1, opacity: 1, y: 0 }
-                          }
-                          transition={{ delay: Math.min(idx * 0.04, 0.4) }}
-                          key={p.id}
-                          draggable={true}
-                          // @ts-ignore
-                          onDragStart={(e: any) => {
-                            e.dataTransfer.setData('text/plain', p.id);
-                            setDraggingPromptId(p.id);
-                          }}
-                          onDragEnd={() => {
-                            setDraggingPromptId(null);
-                          }}
-                          onDragOver={(e) => handlePromptDragOver(e, p.id)}
-                          onDrop={(e) => handlePromptDrop(e, p.id)}
-                          onTouchStart={(e) => {
-                            // @ts-ignore
-                            e.currentTarget.dataset.startX = e.touches[0].clientX;
-                          }}
-                          onTouchEnd={(e: any) => {
-                            const startX = parseFloat(e.currentTarget.dataset.startX || '0');
-                            const endX = e.changedTouches[0].clientX;
-                            const diff = endX - startX;
-                            if (diff < -70) {
-                              if (window.confirm('האם למחוק פרומפט זה?')) {
-                                handleDelete(p.id);
-                              }
-                            } else if (diff > 70) {
-                              handleCopy(p.content, p.id);
-                              showToast('הטקסט הועתק בהחלקה!', 'success');
-                            }
-                          }}
-                          onClick={() => { setSelectedPromptId(p.id); setIsEditing(false); }}
-                          className={`group relative p-4 bg-white dark:bg-[#1a1a1a] border rounded-2xl cursor-pointer transition-all duration-200 select-none overflow-hidden ${
-                            selectedPromptId === p.id 
-                              ? 'border-indigo-500 ring-2 ring-indigo-500/25 bg-indigo-50/30 dark:bg-indigo-950/20 shadow-md' 
-                              : dragOverPromptId === p.id 
-                                ? 'border-blue-400 border-dashed scale-[1.02]' 
-                                : isDragging
-                                  ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/40 shadow-2xl ring-2 ring-indigo-500/40 cursor-grabbing'
-                                  : 'border-slate-200/80 dark:border-white/10 hover:border-indigo-200 dark:hover:border-indigo-900/50 hover:shadow-md'
-                          }`}
-                        >
-                          {/* Active Card Indicator Strip */}
-                          {selectedPromptId === p.id && (
-                            <div className="absolute inset-y-0 start-0 w-1 bg-indigo-600 rounded-s-2xl" />
-                          )}
-                          {/* Card Top: Platform, Folder & Quick Actions */}
-                          <div className="flex items-center justify-between gap-2 mb-2.5">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-lg uppercase tracking-wider shrink-0 ${
-                                p.platform === 'ChatGPT' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' :
-                                p.platform === 'Claude' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' :
-                                p.platform === 'Gemini' ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300' :
-                                p.platform === 'Midjourney' ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300' :
-                                'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300'
-                              }`}>
-                                {p.platform || 'כללי'}
-                              </span>
-
-                              {p.folder && (
-                                <span className="text-[11px] text-slate-400 truncate flex items-center gap-1">
-                                  <span>/</span>
-                                  <span>{folders.find(f => f.id === p.folder)?.name || ''}</span>
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              {/* AI Summarize Button */}
-                              <button
-                                type="button"
-                                onClick={(e) => handleSummarizePrompt(p.id, p.content, p.title, e)}
-                                className="p-1.5 text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40 rounded-lg transition-colors"
-                                title="סכם עם AI (Gemini)"
-                              >
-                                <Sparkles className="w-3.5 h-3.5" />
-                              </button>
-
-                              {/* One-Click Quick Run */}
-                              <button 
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); handleQuickTest(p); }} 
-                                className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg transition-colors" 
-                                title="הרצה מהירה ב-Playground"
-                              >
-                                <Play className="w-3.5 h-3.5" />
-                              </button>
-
-                              {/* Task Reminder Bell */}
-                              <button 
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); setQuickReminderPrompt(p); }} 
-                                className={`p-1.5 rounded-lg transition-all duration-200 ${
-                                  p.reminder 
-                                    ? p.reminder.isCompleted
-                                      ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-950/40'
-                                      : new Date(p.reminder.dateTime) < new Date()
-                                        ? 'text-rose-600 bg-rose-50 dark:bg-rose-950/40 animate-pulse'
-                                        : 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
-                                    : 'text-slate-300 dark:text-slate-600 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-white/10'
-                                }`} 
-                                title={
-                                  p.reminder 
-                                    ? `תזכורת: ${new Date(p.reminder.dateTime).toLocaleString('he-IL')}${p.reminder.note ? ` - ${p.reminder.note}` : ''}`
-                                    : 'הגדר תזכורת לפרומפט זה'
-                                }
-                              >
-                                <Bell className={`w-3.5 h-3.5 ${p.reminder ? 'fill-current' : ''}`} />
-                              </button>
-
-                              {/* One-Click Quick Copy */}
-                              <button 
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); handleCopy(p.content, p.id); }} 
-                                className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg transition-colors" 
-                                title="העתק פרומפט"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
-
-                              {/* Favorite Star */}
-                              <button 
-                                type="button"
-                                onClick={(e) => toggleFavorite(p.id, e)} 
-                                className={`p-1.5 rounded-lg transition-all duration-200 ${
-                                  p.favorite 
-                                    ? 'text-amber-500 bg-amber-50 dark:bg-amber-900/30' 
-                                    : 'text-slate-300 dark:text-slate-600 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-white/10'
-                                }`} 
-                                title={p.favorite ? t('card.removeFromFavorites') : t('card.addToFavorites')}
-                              >
-                                <Star className={`w-3.5 h-3.5 ${p.favorite ? 'fill-amber-400 text-amber-500' : ''}`} />
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Card Title */}
-                          <h3 className="font-bold text-slate-900 dark:text-white text-base line-clamp-1 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors mb-1.5">
-                            {p.title}
-                          </h3>
-
-                          {/* Card Description / AI Summary */}
-                          {p.summary ? (
-                            <div className="mb-2 p-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/50 text-xs text-amber-900 dark:text-amber-200 leading-relaxed flex items-start gap-1.5">
-                              <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                              <div>
-                                <span className="font-bold block text-[10px] uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-0.5">סיכום AI</span>
-                                <p className="line-clamp-2">{p.summary}</p>
-                              </div>
-                            </div>
-                          ) : (
-                            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed mb-2">
-                              {p.description || p.content}
-                            </p>
-                          )}
-
-                          {/* Categories Badges */}
-                          {p.categories && p.categories.length > 0 && (
-                            <div className="flex items-center gap-1 flex-wrap mb-2">
-                              {p.categories.map(cId => {
-                                const cat = categories.find(c => c.id === cId || c.name === cId);
-                                const name = cat?.name || cId;
-                                const color = cat?.color || '#6366f1';
-                                return (
-                                  <span
-                                    key={cId}
-                                    className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border"
-                                    style={{
-                                      backgroundColor: `${color}15`,
-                                      color: color,
-                                      borderColor: `${color}35`
-                                    }}
-                                  >
-                                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: color }} />
-                                    <span>{name}</span>
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {/* Active Reminder Pill on Card */}
-                          {p.reminder && (
-                            <div 
-                              onClick={(e) => { e.stopPropagation(); setQuickReminderPrompt(p); }}
-                              className={`mb-2.5 px-2.5 py-1 rounded-xl text-[10px] font-bold flex items-center justify-between gap-1.5 border transition-all ${
-                                p.reminder.isCompleted
-                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
-                                  : new Date(p.reminder.dateTime) < new Date()
-                                    ? 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300'
-                                    : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300'
-                              }`}
-                              title="לחץ לעריכה או סיום התזכורת"
-                            >
-                              <div className="flex items-center gap-1.5 truncate">
-                                <Clock className="w-3 h-3 shrink-0" />
-                                <span className="truncate">
-                                  {p.reminder.isCompleted
-                                    ? 'תזכורת הושלמה ✓'
-                                    : new Date(p.reminder.dateTime) < new Date()
-                                      ? `באיחור: ${new Date(p.reminder.dateTime).toLocaleDateString('he-IL')} ${new Date(p.reminder.dateTime).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`
-                                      : `תזכורת: ${new Date(p.reminder.dateTime).toLocaleDateString('he-IL')} ${new Date(p.reminder.dateTime).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`}
-                                </span>
-                              </div>
-                              {p.reminder.priority === 'urgent' && (
-                                <span className="shrink-0 text-[9px] bg-rose-200/80 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 px-1 py-0.2 rounded font-black">
-                                  דחוף
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Card Footer: Metadata & Unique Tag Colors */}
-                          <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-white/5 text-[11px] text-slate-400">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {p.tags?.slice(0, 2).map(t => {
-                                const tColor = getTagColor(t);
-                                return (
-                                  <div key={t} className="inline-flex items-center gap-1 group/tag">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => { e.stopPropagation(); setTagFilter(t); }}
-                                      className="px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors flex items-center gap-1 border"
-                                      style={{
-                                        backgroundColor: `${tColor}15`,
-                                        color: tColor,
-                                        borderColor: `${tColor}35`
-                                      }}
-                                    >
-                                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: tColor }} />
-                                      <span>#{t}</span>
-                                    </button>
-                                    <input 
-                                      type="color" 
-                                      value={tColor} 
-                                      title="בחר צבע לתגית"
-                                      onClick={(e) => e.stopPropagation()}
-                                      onChange={(e) => {
-                                        e.stopPropagation();
-                                        setTagColors(prev => ({ ...prev, [t]: e.target.value }));
-                                      }}
-                                      className="w-3 h-3 opacity-0 group-hover/tag:opacity-100 transition-opacity cursor-pointer rounded border-0 bg-transparent"
-                                    />
-                                  </div>
-                                );
-                              })}
-                              {p.tags && p.tags.length > 2 && (
-                                <span className="text-[10px] text-slate-400">+{p.tags.length - 2}</span>
-                              )}
-                            </div>
-
-                            <span className="shrink-0 text-[11px] text-slate-400">
-                              {wordCount} {t('card.words')}
-                            </span>
-                          </div>
-                        </motion.div>
-                      );
-                    })}
-                  </div>
+                  <LazyPromptGrid
+                    prompts={filteredPrompts}
+                    scrollContainerRef={promptListScrollRef}
+                    gridClassName={`grid gap-3.5 sm:gap-4 ${viewMode === 'grid' && !selectedPromptId && !isEditing ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4' : 'grid-cols-1'}`}
+                    selectedPromptId={selectedPromptId}
+                    dragOverPromptId={dragOverPromptId}
+                    draggingPromptId={draggingPromptId}
+                    copiedCardId={copiedCardId}
+                    categories={categories}
+                    folders={folders}
+                    onSelectPrompt={(id) => { setSelectedPromptId(id); setIsEditing(false); }}
+                    onOpenFocusMode={(id) => {
+                      setSelectedPromptId(id);
+                      setIsEditing(false);
+                      setReadingWidth('wide');
+                      setReadingScrollProgress(0);
+                      setIsReadingMode(true);
+                    }}
+                    onOpenShareModal={(targetPrompt) => {
+                      setShareTargetPrompt(targetPrompt);
+                      setIsShareModalOpen(true);
+                    }}
+                    onPublishToCommunity={handlePublishToCommunity}
+                    onOpenVersionDiff={(targetPrompt) => {
+                      setVersionDiffPrompt(targetPrompt);
+                      setIsVersionDiffOpen(true);
+                    }}
+                    onDuplicate={handleDuplicate}
+                    onSave={handleSave}
+                    onCopy={handleCopy}
+                    onQuickTest={handleQuickTest}
+                    onSummarize={handleSummarizePrompt}
+                    onToggleFavorite={toggleFavorite}
+                    onSetReminder={setQuickReminderPrompt}
+                    onCategoryFilter={(cat) => { setSelectedCategory(cat); setCategoryFilter(cat); }}
+                    onTagFilter={handleToggleTagFilter}
+                    onTagColorPicker={setTagForColorPicker}
+                    onDragOverHandler={handlePromptDragOver}
+                    onDropHandler={handlePromptDrop}
+                    onSetDraggingId={setDraggingPromptId}
+                    onShowToast={showToast}
+                    allTags={allTags}
+                    searchQuery={searchQuery}
+                    searchScoreMap={searchScoreMap}
+                    t={t}
+                  />
                 )}
               </div>
             </div>
 
             {/* Main Content Area */}
             <AnimatePresence mode="wait">
-
-      <React.Suspense fallback={<div className="flex-1 flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-indigo-500" /></div>}>
 
             {isEditing ? (
     <PromptEditor 
@@ -3476,228 +4809,233 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
       isAutoTagging={isAutoTagging}
       allTags={allTags}
       onOpenTemplateModal={() => { setTemplateTargetPrompt(editingPrompt); setIsTemplateModalOpen(true); }}
+      appLanguage={appLanguage}
+      autoTagOnSave={autoTagOnSave}
+      onCreateCategory={handleCreateCategoryByName}
     />
   ) : selectedPrompt ? (
     isReadingMode ? (
-      <div 
-        key="focus-reading" 
+      <div
+        key="focus-reading"
         onScroll={handleReadingScroll}
-        className="fixed inset-0 z-50 flex flex-col bg-[#fdfdfd] dark:bg-[#0c0c0c] text-slate-800 dark:text-slate-100 overflow-y-auto selection:bg-indigo-500/20"
+        className="fixed inset-0 z-[70] flex flex-col bg-[#fafaf9] dark:bg-[#0b0b0d] text-slate-800 dark:text-slate-100 overflow-y-auto selection:bg-indigo-500/20"
       >
-        {/* Subtle Reading Progress Bar at the Top */}
-        <div className="sticky top-0 z-[60] h-[3px] bg-slate-200/50 dark:bg-white/10 w-full overflow-hidden shrink-0">
-          <div 
-            className="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-amber-400 transition-all duration-100 ease-out"
+        {/* Subtle Reading Progress Bar */}
+        <div className="sticky top-0 z-[80] h-[3px] bg-slate-200/60 dark:bg-white/10 w-full overflow-hidden shrink-0">
+          <div
+            className="h-full bg-indigo-600 dark:bg-indigo-400 transition-all duration-100 ease-out"
             style={{ width: `${readingScrollProgress}%` }}
           />
         </div>
 
-        {/* Minimal Focus Header */}
-        <div className="sticky top-[3px] z-50 bg-white/95 dark:bg-[#111111]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-white/10 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4 shadow-xs">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Clean, Distraction-Free Focus Header */}
+        <header className="sticky top-[3px] z-[75] bg-white/95 dark:bg-[#111114]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-white/10 px-3 sm:px-6 lg:px-10 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
+              type="button"
               onClick={() => setIsReadingMode(false)}
-              className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-slate-200 font-bold text-xs transition-all shadow-xs shrink-0"
+              className="min-h-[44px] md:min-h-[38px] flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-slate-100 font-bold text-xs active:scale-95 transition-colors shrink-0"
               title="יציאה ממצב קריאה (Esc)"
             >
               <X className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span>יציאה ממצב קריאה</span>
-              <kbd className="hidden sm:inline px-1 py-0.5 text-[10px] bg-white dark:bg-black/40 rounded border border-slate-300 dark:border-white/10 font-mono">Esc</kbd>
+              <span>יציאה</span>
+              <kbd className="hidden md:inline px-1.5 py-0.5 text-[10px] bg-white dark:bg-black/40 rounded border border-slate-300 dark:border-white/10 font-mono">Esc</kbd>
             </button>
 
-            <div className="h-4 w-[1px] bg-slate-200 dark:bg-white/10 hidden sm:block shrink-0" />
+            <div className="h-4 w-px bg-slate-200 dark:bg-white/10 hidden sm:block shrink-0" />
 
-            <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-white truncate">
-              {selectedPrompt.title}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                {selectedPrompt.title}
+              </h1>
+              <div className="hidden sm:flex items-center gap-2 text-[11px] text-slate-400 tabular-nums">
+                <span>{PLATFORMS[selectedPrompt.platform]?.name || selectedPrompt.platform}</span>
+                <span>·</span>
+                <span>{Math.max(1, Math.ceil((selectedPrompt.content.match(/\S+/g) || []).length / 200))} {t('detail.readingTime')}</span>
+                <span>·</span>
+                <span>{(selectedPrompt.content.match(/\S+/g) || []).length} מילים</span>
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            {/* Reading stats */}
-            <div className="hidden lg:flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 px-2.5 py-1 bg-slate-100 dark:bg-white/5 rounded-lg border border-slate-200/60 dark:border-white/5">
-              <BookOpen className="w-3.5 h-3.5 text-indigo-500" />
-              <span>{Math.max(1, Math.ceil((selectedPrompt.content.match(/\S+/g) || []).length / 200))} {t('detail.readingTime')}</span>
-              <span>•</span>
-              <span>{(selectedPrompt.content.match(/\S+/g) || []).length} מילים</span>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Wide / Narrow Reading Layout Toggle */}
+            <div className="hidden md:flex items-center bg-slate-100 dark:bg-white/5 rounded-xl p-0.5 border border-slate-200/70 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setReadingWidth('wide')}
+                className={`flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-lg transition-colors ${
+                  readingWidth === 'wide'
+                    ? 'bg-white dark:bg-[#222] text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+                title="פריסה רחבה (Wide Focus)"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>פריסה רחבה</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setReadingWidth('narrow')}
+                className={`flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-lg transition-colors ${
+                  readingWidth === 'narrow'
+                    ? 'bg-white dark:bg-[#222] text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+                title="רוחב קריאה קלאסי"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>ממוקד</span>
+              </button>
             </div>
 
-            {/* Read Aloud Button (Web Speech API) with gentle pulsing effect */}
-            <button
-              type="button"
-              onClick={handleToggleReadAloud}
-              className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs transition-all shadow-xs ${
-                isReadingAloud 
-                  ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-md shadow-amber-500/30 ring-2 ring-amber-400 ring-offset-2 ring-offset-white dark:ring-offset-[#111] animate-[pulse_2s_cubic-bezier(0.4,0,0.6,1)_infinite]' 
-                  : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300'
-              }`}
-              title={isReadingAloud ? 'עצור הקראה קולית' : 'הקרא תוכן בקול רם (Web Speech API)'}
-            >
-              {isReadingAloud ? (
-                <>
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-80"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
-                  </span>
-                  <VolumeX className="w-3.5 h-3.5" />
-                  <span>עצור הקראה</span>
-                </>
-              ) : (
-                <>
-                  <Volume2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span className="hidden sm:inline">הקרא בקול</span>
-                </>
-              )}
-            </button>
-
-            {/* Export Image Card Button in Reading Mode */}
-            <button
-              onClick={() => { setExportingPrompt(selectedPrompt); setIsExportModalOpen(true); }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all shadow-xs"
-              title="ייצא כרטיס כתמונה (html2canvas)"
-            >
-              <Camera className="w-3.5 h-3.5 text-indigo-500" />
-              <span className="hidden sm:inline">תמונה</span>
-            </button>
-
-            {/* QR Code Button */}
-            <button
-              onClick={() => { setQrTargetPrompt(selectedPrompt); setIsQrModalOpen(true); }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all shadow-xs"
-              title="סרוק ושתף כקוד QR במובייל (Ctrl+Q)"
-            >
-              <QrCode className="w-3.5 h-3.5 text-indigo-500" />
-              <span className="hidden sm:inline">QR</span>
-            </button>
-
-            {/* Social Share Button in Reading Mode */}
-            <button
-              onClick={() => { setShareTargetPrompt(selectedPrompt); setIsShareModalOpen(true); }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 font-bold text-xs transition-all shadow-xs"
-              title="שתף ברשתות חברתיות וקישור ייחודי (Ctrl+Shift+S)"
-            >
-              <Share2 className="w-3.5 h-3.5 text-purple-500" />
-              <span className="hidden sm:inline">שיתוף</span>
-            </button>
-
-            {/* Fill Template Button in Reading Mode */}
-            <button
-              onClick={() => { setTemplateTargetPrompt(selectedPrompt); setIsTemplateModalOpen(true); }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs transition-all shadow-xs"
-              title="מלא שדות תבנית והעתק פרומפט סופי (Alt+T)"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500" />
-              <span className="hidden sm:inline">מילוי תבנית</span>
-            </button>
-
-            {/* Speed Reading RSVP Button */}
-            <button
-              onClick={() => setIsSpeedReadingOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs transition-all shadow-xs"
-              title="הצג קריאה מהירה (RSVP - מילה אחת בכל פעם)"
-            >
-              <Zap className="w-3.5 h-3.5 text-emerald-500" />
-              <span className="hidden sm:inline">קריאה מהירה</span>
-            </button>
-
-            {/* Bookmarks / TOC Button */}
-            <button
-              onClick={() => setIsBookmarksDrawerOpen(!isBookmarksDrawerOpen)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all shadow-xs"
-              title="פתח סימניות וניווט מהיר בטקסט"
-            >
-              <Bookmark className="w-3.5 h-3.5 text-indigo-500" />
-              <span className="hidden sm:inline">סימניות</span>
-            </button>
-
             {/* Font size adjustment */}
-            <div className="flex items-center bg-slate-100 dark:bg-white/5 rounded-xl p-0.5 border border-slate-200/60 dark:border-white/10">
+            <div className="flex items-center bg-slate-100 dark:bg-white/5 rounded-xl p-0.5 border border-slate-200/70 dark:border-white/10">
               <button
+                type="button"
                 onClick={() => setReadingFontSize('normal')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${readingFontSize === 'normal' ? 'bg-white dark:bg-[#222] shadow-xs text-indigo-600 dark:text-indigo-400' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
+                className={`min-h-[40px] min-w-[36px] sm:min-h-[30px] sm:min-w-0 px-2 text-xs font-bold rounded-lg transition-colors ${readingFontSize === 'normal' ? 'bg-white dark:bg-[#222] shadow-2xs text-indigo-600 dark:text-indigo-400' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
                 title="גודל גופן רגיל"
               >
                 A-
               </button>
               <button
+                type="button"
                 onClick={() => setReadingFontSize('large')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${readingFontSize === 'large' ? 'bg-white dark:bg-[#222] shadow-xs text-indigo-600 dark:text-indigo-400' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
+                className={`min-h-[40px] min-w-[36px] sm:min-h-[30px] sm:min-w-0 px-2 text-xs font-bold rounded-lg transition-colors ${readingFontSize === 'large' ? 'bg-white dark:bg-[#222] shadow-2xs text-indigo-600 dark:text-indigo-400' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
                 title="גודל גופן מוגדל"
               >
                 A
               </button>
               <button
+                type="button"
                 onClick={() => setReadingFontSize('xlarge')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${readingFontSize === 'xlarge' ? 'bg-white dark:bg-[#222] shadow-xs text-indigo-600 dark:text-indigo-400' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
+                className={`min-h-[40px] min-w-[36px] sm:min-h-[30px] sm:min-w-0 px-2 text-xs font-bold rounded-lg transition-colors ${readingFontSize === 'xlarge' ? 'bg-white dark:bg-[#222] shadow-2xs text-indigo-600 dark:text-indigo-400' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
                 title="גודל גופן גדול במיוחד"
               >
                 A+
               </button>
             </div>
 
-            {/* Copy button */}
+            {/* Read Aloud + Web Speech Voice/Language Controls */}
+            <ReadAloudControls
+              isReadingAloud={isReadingAloud}
+              onToggleReadAloud={handleToggleReadAloud}
+              settings={readAloudSettings}
+              onChangeSettings={handleChangeReadAloudSettings}
+              language={appLanguage}
+              compact
+            />
+
+            {/* Fill Template */}
             <button
-              onClick={() => handleCopy(selectedPrompt.content, selectedPrompt.id)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-all shadow-xs"
-              title="העתק תוכן פרומפט"
+              type="button"
+              onClick={() => { setTemplateTargetPrompt(selectedPrompt); setIsTemplateModalOpen(true); }}
+              className="hidden sm:flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 font-bold text-xs transition-colors"
+              title="מילוי תבנית (Alt+T)"
             >
-              <Copy className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">העתק תוכן</span>
+              <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500" />
+              <span className="hidden lg:inline">מילוי תבנית</span>
+            </button>
+
+            {/* Speed Read / Bookmarks / Share compact icons on desktop */}
+            <button
+              type="button"
+              onClick={() => setIsSpeedReadingOpen(true)}
+              className="hidden xl:flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 font-bold text-xs transition-colors"
+              title="קריאה מהירה (RSVP)"
+            >
+              <Zap className="w-3.5 h-3.5 text-emerald-500" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setShareTargetPrompt(selectedPrompt); setIsShareModalOpen(true); }}
+              className="hidden sm:flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition-colors"
+              title="שתף פרומפט"
+            >
+              <Share2 className="w-3.5 h-3.5 text-purple-500" />
+            </button>
+
+            {/* Primary Copy Button */}
+            <button
+              type="button"
+              onClick={() => handleCopy(selectedPrompt.content, selectedPrompt.id)}
+              className={`min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-0 flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl font-bold text-xs active:scale-95 transition-colors ${
+                copiedCardId === selectedPrompt.id
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              }`}
+              title="העתק תוכן פרומפט"
+              aria-label="העתק תוכן פרומפט"
+            >
+              {copiedCardId === selectedPrompt.id ? <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5 stroke-[3]" /> : <Copy className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
+              <span className="hidden sm:inline">{copiedCardId === selectedPrompt.id ? 'הועתק!' : 'העתק'}</span>
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Clean, Distraction-Free Prompt Content with Smooth Entrance Animation */}
-        <motion.div 
-          initial={{ opacity: 0, y: 20, scale: 0.99 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
-          className="flex-1 max-w-4xl w-full mx-auto p-6 sm:p-10 md:p-14 lg:py-16"
+        {/* Distraction-Free Wide / Narrow Prompt Canvas */}
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          className={`flex-1 w-full mx-auto px-4 sm:px-8 md:px-12 py-6 sm:py-10 lg:py-12 transition-all duration-300 ${
+            readingWidth === 'wide' ? 'max-w-6xl' : 'max-w-3xl'
+          }`}
         >
-          <motion.div 
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.08, duration: 0.28 }}
-            className="mb-6 flex flex-wrap items-center gap-2"
-          >
-            <span className={`text-[11px] px-2.5 py-1 rounded-lg font-bold uppercase tracking-wider ${PLATFORMS[selectedPrompt.platform]?.bgColor} ${PLATFORMS[selectedPrompt.platform]?.textColor}`}>
+          {/* Quiet Metadata Strip */}
+          <div className="mb-5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-bold text-slate-800 dark:text-slate-200">
               {PLATFORMS[selectedPrompt.platform]?.name || selectedPrompt.platform}
             </span>
             {selectedPrompt.folder && (
-              <span className="text-[11px] px-2.5 py-1 rounded-lg font-bold uppercase tracking-wider bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                <FolderIcon className="w-3 h-3" />
-                {folders.find(f => f.id === selectedPrompt.folder)?.name || t('nav.noFolder')}
-              </span>
+              <>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <FolderIcon className="w-3.5 h-3.5" />
+                  {folders.find(f => f.id === selectedPrompt.folder)?.name || t('nav.noFolder')}
+                </span>
+              </>
             )}
-            {(selectedPrompt.tags || []).map(t => {
-              const tColor = getTagColor(t);
+            {(selectedPrompt.categories || []).map(cId => {
+              const cat = categories.find(c => c.id === cId || c.name === cId);
+              const color = cat?.color || '#6366f1';
               return (
-                <span key={t} className="text-[11px] px-2.5 py-0.5 rounded-lg font-semibold border" style={{ backgroundColor: `${tColor}15`, color: tColor, borderColor: `${tColor}35` }}>
-                  #{t}
+                <span
+                  key={cId}
+                  className="text-[11px] px-2 py-0.5 rounded-md font-semibold border"
+                  style={{ backgroundColor: `${color}12`, color, borderColor: `${color}30` }}
+                >
+                  {(cat?.name || cId).replace(/\s*\([^)]*\)/, '')}
                 </span>
               );
             })}
-          </motion.div>
+            {(selectedPrompt.tags || []).map(tagItem => {
+              const tColor = getTagColor(tagItem);
+              return (
+                <span
+                  key={tagItem}
+                  className="text-[11px] px-2 py-0.5 rounded-md font-semibold border"
+                  style={{ backgroundColor: `${tColor}14`, color: tColor, borderColor: `${tColor}30` }}
+                >
+                  #{tagItem}
+                </span>
+              );
+            })}
+          </div>
 
-          <motion.div 
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.14, duration: 0.35 }}
-            className="bg-white dark:bg-[#141414] p-6 sm:p-10 rounded-3xl border border-slate-200/80 dark:border-white/5 shadow-xs"
-          >
-            <FormattedPromptView 
+          <div className="bg-white dark:bg-[#141416] p-5 sm:p-8 lg:p-12 rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-xs">
+            <FormattedPromptView
               content={selectedPrompt.content}
               isFullscreen={true}
+              fontSize={readingFontSize}
               showToast={showToast}
             />
-          </motion.div>
+          </div>
 
           {selectedPrompt.exampleOutput && (
-            <motion.div 
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.22, duration: 0.35 }}
-              className="mt-8 p-6 bg-gradient-to-br from-indigo-50/60 to-purple-50/40 dark:from-indigo-950/20 dark:to-purple-950/10 rounded-3xl border border-indigo-100 dark:border-indigo-900/30"
-            >
+            <div className="mt-6 p-5 sm:p-7 bg-indigo-50/50 dark:bg-indigo-950/20 rounded-3xl border border-indigo-100 dark:border-indigo-900/30">
               <div className="flex items-center gap-2 mb-3 text-xs font-bold text-indigo-700 dark:text-indigo-300">
                 <Sparkles className="w-4 h-4 text-indigo-500" />
                 <span>תוצאה מופקת לדוגמה (Sample Output)</span>
@@ -3705,114 +5043,302 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
               <div className="text-base font-sans leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap" dir="auto">
                 {selectedPrompt.exampleOutput}
               </div>
-            </motion.div>
+            </div>
           )}
         </motion.div>
       </div>
     ) : (
-      <motion.div 
-        key={`prompt-detail-${selectedPrompt.id}`} 
-        initial={{ opacity: 0, x: appLanguage === 'en' ? -60 : 60, scale: 0.985 }} 
-        animate={{ opacity: 1, x: 0, scale: 1 }} 
-        exit={{ opacity: 0, x: appLanguage === 'en' ? 40 : -40, scale: 0.985 }} 
-        transition={{ type: "spring", damping: 25, stiffness: 300, mass: 0.8 }} 
+      <motion.div
+        ref={detailPaneRef}
+        key={`prompt-detail-${selectedPrompt.id}`}
+        initial={{ opacity: 0, y: 12, x: appLanguage === 'en' ? -18 : 18 }}
+        animate={{ opacity: 1, y: 0, x: 0 }}
+        exit={{ opacity: 0, y: -8, x: appLanguage === 'en' ? 14 : -14 }}
+        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
         className="flex-1 flex flex-col h-full bg-white dark:bg-[#111] overflow-hidden"
       >
-        <div className="flex-1 overflow-y-auto flex flex-col pb-28 md:pb-8">
-        {/* Mobile Top App Bar for Prompt Detail */}
-        <div className="md:hidden flex items-center justify-between px-3.5 py-2.5 bg-white/95 dark:bg-[#121212]/95 backdrop-blur-md border-b border-slate-100 dark:border-white/5 sticky top-0 z-20 shrink-0">
+        <div
+          ref={detailScrollRef}
+          className="flex-1 overflow-y-auto scroll-smooth flex flex-col pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8"
+        >
+        {/* Unified Mobile Top App Bar for Prompt Detail (kept to 3 core actions so title has real room on 375px screens) */}
+        <div className="md:hidden flex items-center justify-between px-2.5 py-2 bg-white/95 dark:bg-[#121212]/95 backdrop-blur-md border-b border-slate-100 dark:border-white/5 sticky top-0 z-20 shrink-0 min-h-[54px]">
           <button 
             type="button"
             onClick={() => setSelectedPromptId(null)} 
-            className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200 font-bold text-xs py-1.5 px-3 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 transition-colors"
+            className="flex items-center justify-center min-h-[44px] min-w-[44px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-95 shrink-0"
+            title="חזרה לרשימה"
+            aria-label="חזרה לרשימה"
           >
-            <ChevronRight className="w-4 h-4" />
-            <span>חזרה לרשימה</span>
+            <ChevronRight className="w-5 h-5 rtl:rotate-0 ltr:rotate-180" />
           </button>
 
-          <div className="flex items-center gap-1.5">
+          {/* Prompt Header Info */}
+          <div className="flex-1 min-w-0 mx-1.5 text-start">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate leading-tight">
+              {selectedPrompt.title}
+            </h3>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
+              <span>{PLATFORMS[selectedPrompt.platform]?.name || selectedPrompt.platform}</span>
+              {selectedPrompt.folder && (
+                <span>· {folders.find(f => f.id === selectedPrompt.folder)?.name || ''}</span>
+              )}
+            </div>
+          </div>
+
+          {/* Focused 3-Button Action Cluster (Favorite & Reading Mode live in More sheet) */}
+          <div className="flex items-center gap-0.5 shrink-0">
+            {/* Quick Copy */}
+            <button 
+              type="button"
+              onClick={() => handleCopy(selectedPrompt.content, selectedPrompt.id)}
+              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-all active:scale-95 ${
+                copiedCardId === selectedPrompt.id 
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600' 
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
+              }`}
+              title="העתק תוכן פרומפט"
+              aria-label="העתק תוכן פרומפט"
+            >
+              {copiedCardId === selectedPrompt.id ? (
+                <Check className="w-4.5 h-4.5 text-emerald-500 animate-in zoom-in" />
+              ) : (
+                <Copy className="w-4.5 h-4.5" />
+              )}
+            </button>
+
             {/* Edit (Mobile) */}
             {!selectedPrompt.isReadOnly && (
               <button 
                 type="button"
                 onClick={() => { setEditingPrompt(selectedPrompt); setIsEditing(true); }} 
-                className="flex items-center gap-1 py-1.5 px-3 rounded-xl text-xs font-bold bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 hover:bg-blue-100 transition-colors"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-all active:scale-95"
+                title="עריכת פרומפט"
+                aria-label="עריכת פרומפט"
               >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>עריכה</span>
+                <Edit3 className="w-4.5 h-4.5" />
               </button>
             )}
 
-            {/* Reading Mode (Mobile) */}
-            <button
-              type="button"
-              onClick={() => setIsReadingMode(true)}
-              className="p-2 text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 rounded-xl"
-              title="מצב קריאה"
-            >
-              <BookOpen className="w-4 h-4" />
-            </button>
-
-            {/* Mobile Actions Sheet Trigger */}
+            {/* Mobile Actions Sheet Trigger (includes Favorite, Reading Mode, Share, Export, Delete) */}
             <button
               type="button"
               onClick={() => setIsMobileDetailActionsOpen(true)}
-              className="p-2 text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-white/10 rounded-xl hover:bg-slate-200 transition-colors"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors active:scale-95"
               title="פעולות נוספות"
+              aria-label="פעולות נוספות"
             >
-              <MoreHorizontal className="w-4 h-4" />
+              <MoreHorizontal className="w-5 h-5" />
             </button>
           </div>
         </div>
-
-        {/* Mobile Fast Action & Copy Banner */}
-        <div className="md:hidden px-4 py-2.5 bg-gradient-to-r from-blue-50/70 to-indigo-50/70 dark:from-blue-950/20 dark:to-indigo-950/20 border-b border-slate-100 dark:border-white/5 flex items-center gap-2 shrink-0">
-          <button 
-            type="button"
-            onClick={() => handleCopy(selectedPrompt.content, selectedPrompt.id)}
-            className="flex-1 py-2.5 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl font-bold text-xs shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 active:scale-98 transition-all"
-          >
-            <Copy className="w-4 h-4" />
-            <span>העתק פרומפט עכשיו</span>
-          </button>
-          <button 
-            type="button"
-            onClick={(e) => toggleFavorite(selectedPrompt.id, e)}
-            className={`p-2.5 rounded-xl border transition-all ${
-              selectedPrompt.favorite 
-                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-500 shadow-xs' 
-                : 'bg-white dark:bg-[#1a1a1a] border-slate-200 dark:border-white/10 text-slate-400'
-            }`}
-            title={selectedPrompt.favorite ? 'הסר ממועדפים' : 'הוסף למועדפים'}
-          >
-            <Star className={`w-4 h-4 ${selectedPrompt.favorite ? 'fill-amber-400 text-amber-500' : ''}`} />
-          </button>
-        </div>
         
-        <div className="p-6 lg:p-8 border-b border-slate-100 dark:border-white/5 flex flex-col md:flex-row md:items-start justify-between gap-6 shrink-0">
+        <div className="p-4 sm:p-6 lg:p-8 border-b border-slate-100 dark:border-white/5 flex flex-col md:flex-row md:items-start justify-between gap-4 sm:gap-6 shrink-0">
           <div className="space-y-3 flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <ComplexityScoreBadge content={selectedPrompt.content} title={selectedPrompt.title} />
+              <ComplexityScoreBadge content={selectedPrompt.content} title={selectedPrompt.title} variables={selectedPrompt.variables} />
               <span className="text-[10px] px-2 py-0.5 rounded-md font-medium border border-slate-200 dark:border-white/10 text-slate-500">
                 {Math.max(1, Math.ceil((selectedPrompt.content.match(/\S+/g) || []).length / 200))} {t('detail.readingTime')}
               </span>
               <span className={`text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider ${PLATFORMS[selectedPrompt.platform]?.bgColor} ${PLATFORMS[selectedPrompt.platform]?.textColor}`}>
                 {PLATFORMS[selectedPrompt.platform]?.name || selectedPrompt.platform}
               </span>
-              {selectedPrompt.folder && (
-                 <span className="text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                   <FolderIcon className="w-3 h-3" />
-                   {folders.find(f => f.id === selectedPrompt.folder)?.name || t('nav.noFolder')}
-                 </span>
-              )}
-              {(selectedPrompt.tags || []).map(t => {
-                const tColor = getTagColor(t);
+              {selectedPrompt.folder && (() => {
+                const matchedFolder = folders.find(f => f.id === selectedPrompt.folder);
+                const fColor = matchedFolder?.color;
                 return (
-                  <span key={t} className="text-[10px] px-2 py-0.5 rounded-md font-medium border" style={{ backgroundColor: `${tColor}15`, color: tColor, borderColor: `${tColor}35` }}>
-                    {t}
+                  <span
+                    className="text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center gap-1 border border-transparent"
+                    style={fColor ? { backgroundColor: `${fColor}1a`, color: fColor, borderColor: `${fColor}38` } : undefined}
+                  >
+                    <FolderIcon className="w-3 h-3" />
+                    {matchedFolder?.name || t('nav.noFolder')}
+                  </span>
+                );
+              })()}
+              {/* Category Badges + Quick Category Toggle in Detail */}
+              {(selectedPrompt.categories || []).map(cId => {
+                const cat = categories.find(c => c.id === cId || c.name === cId);
+                const name = cat?.name || cId;
+                const color = cat?.color || '#6366f1';
+                return (
+                  <span 
+                    key={cId} 
+                    className="text-[10px] px-2 py-0.5 rounded-md font-bold border inline-flex items-center gap-1"
+                    style={{ backgroundColor: `${color}15`, color: color, borderColor: `${color}35` }}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: color }} />
+                    <span>{name}</span>
+                    {!selectedPrompt.isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextCats = (selectedPrompt.categories || []).filter(c => c !== cId && c !== name);
+                          handleSave({ ...selectedPrompt, categories: nextCats });
+                          showToast(`הוסר מקטגוריית "${name}"`, 'info');
+                        }}
+                        className="opacity-60 hover:opacity-100 ms-0.5"
+                        title={`הסר מקטגוריית ${name}`}
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    )}
                   </span>
                 );
               })}
+              {!selectedPrompt.isReadOnly && categories.length > 0 && (
+                <div className="relative inline-flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => { setIsDetailCategoryMenuOpen(prev => !prev); setIsAddingDetailTag(false); }}
+                    className="text-[10px] px-2 py-0.5 rounded-md font-bold border border-dashed border-slate-300 dark:border-white/15 text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:border-indigo-400 inline-flex items-center gap-1 transition-colors"
+                    title="שייך לקטגוריה"
+                  >
+                    <Layers className="w-2.5 h-2.5" />
+                    <span>+ קטגוריה</span>
+                  </button>
+                  {isDetailCategoryMenuOpen && (
+                    <div className="absolute top-full start-0 mt-1.5 p-2 rounded-xl bg-white dark:bg-[#1f1f1f] border border-slate-200 dark:border-white/15 shadow-xl flex flex-wrap gap-1 z-30 min-w-[210px]">
+                      {categories.map(cat => {
+                        const isAssigned = (selectedPrompt.categories || []).includes(cat.id) || (selectedPrompt.categories || []).includes(cat.name);
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => {
+                              const current = selectedPrompt.categories || [];
+                              const next = isAssigned
+                                ? current.filter(c => c !== cat.id && c !== cat.name)
+                                : [...current, cat.id];
+                              handleSave({ ...selectedPrompt, categories: next });
+                              showToast(isAssigned ? `הוסר מקטגוריית "${cat.name}"` : `שויך לקטגוריית "${cat.name}"`, isAssigned ? 'info' : 'success');
+                            }}
+                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg border transition-all ${
+                              isAssigned ? 'ring-1 ring-indigo-500' : 'opacity-75 hover:opacity-100'
+                            }`}
+                            style={{ backgroundColor: `${cat.color}18`, color: cat.color, borderColor: `${cat.color}40` }}
+                          >
+                            {isAssigned && <Check className="w-2.5 h-2.5" />}
+                            <span>{cat.name}</span>
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => setIsDetailCategoryMenuOpen(false)}
+                        className="w-full text-end text-[10px] font-bold text-slate-400 hover:text-slate-600 pt-1"
+                      >
+                        סגור
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {/* Public/Private Status Badge */}
+              {selectedPrompt.isPublic ? (
+                <button
+                  type="button"
+                  onClick={() => { setShareTargetPrompt(selectedPrompt); setIsShareModalOpen(true); }}
+                  className="text-[10px] px-2 py-0.5 rounded-md font-bold border bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300/40 inline-flex items-center gap-1 hover:bg-emerald-100 transition-colors" 
+                  title="פורסם לקהילה (לחץ לניהול שיתוף)"
+                >
+                  <Globe className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                  <span>ציבורי בקהילה</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setShareTargetPrompt(selectedPrompt); setIsShareModalOpen(true); }}
+                  className="text-[10px] px-2 py-0.5 rounded-md font-bold border bg-slate-100 dark:bg-white/5 text-slate-500 border-slate-200 dark:border-white/10 inline-flex items-center gap-1 hover:bg-slate-200 transition-colors" 
+                  title="פרומפט פרטי (לחץ לשיתוף או פרסום)"
+                >
+                  <Lock className="w-3 h-3 text-slate-400" />
+                  <span>פרטי (לחץ לשיתוף)</span>
+                </button>
+              )}
+              {(selectedPrompt.tags || []).map(tagItem => {
+                const tColor = getTagColor(tagItem);
+                return (
+                  <span key={tagItem} className="text-[10px] px-2 py-0.5 rounded-md font-bold border inline-flex items-center gap-1" style={{ backgroundColor: `${tColor}15`, color: tColor, borderColor: `${tColor}35` }}>
+                    <span>#{tagItem}</span>
+                    {!selectedPrompt.isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextTags = (selectedPrompt.tags || []).filter(t => t !== tagItem);
+                          handleSave({ ...selectedPrompt, tags: nextTags });
+                          showToast(`התגית #${tagItem} הוסרה`, 'info');
+                        }}
+                        className="opacity-60 hover:opacity-100"
+                        title={`הסר תגית #${tagItem}`}
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+              {!selectedPrompt.isReadOnly && (
+                isAddingDetailTag ? (
+                  <span className="inline-flex items-center gap-1 bg-slate-50 dark:bg-white/5 border border-purple-300 dark:border-purple-700 rounded-md px-1.5 py-0.5">
+                    <input
+                      type="text"
+                      value={detailTagInput}
+                      onChange={(e) => setDetailTagInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const clean = detailTagInput.replace(/^#/, '').trim();
+                          if (clean && !(selectedPrompt.tags || []).some(t => t.toLowerCase() === clean.toLowerCase())) {
+                            handleSave({ ...selectedPrompt, tags: [...(selectedPrompt.tags || []), clean] });
+                            showToast(`התגית #${clean} נוספה לפרומפט`, 'success');
+                          }
+                          setDetailTagInput('');
+                          setIsAddingDetailTag(false);
+                        } else if (e.key === 'Escape') {
+                          setDetailTagInput('');
+                          setIsAddingDetailTag(false);
+                        }
+                      }}
+                      placeholder="תגית חדשה..."
+                      autoFocus
+                      className="w-24 bg-transparent text-[10px] text-slate-800 dark:text-white outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = detailTagInput.replace(/^#/, '').trim();
+                        if (clean && !(selectedPrompt.tags || []).some(t => t.toLowerCase() === clean.toLowerCase())) {
+                          handleSave({ ...selectedPrompt, tags: [...(selectedPrompt.tags || []), clean] });
+                          showToast(`התגית #${clean} נוספה לפרומפט`, 'success');
+                        }
+                        setDetailTagInput('');
+                        setIsAddingDetailTag(false);
+                      }}
+                      className="text-[10px] font-bold text-purple-600 dark:text-purple-400"
+                    >
+                      הוסף
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setDetailTagInput(''); setIsAddingDetailTag(false); }}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setIsAddingDetailTag(true); setIsDetailCategoryMenuOpen(false); }}
+                    className="text-[10px] px-2 py-0.5 rounded-md font-bold border border-dashed border-slate-300 dark:border-white/15 text-slate-500 hover:text-purple-600 dark:hover:text-purple-400 hover:border-purple-400 inline-flex items-center gap-1 transition-colors"
+                    title="הוסף תגית לפרומפט"
+                  >
+                    <Plus className="w-2.5 h-2.5" />
+                    <span>תגית</span>
+                  </button>
+                )
+              )}
             </div>
             <div className="flex items-center gap-3">
               <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-tight break-words">{selectedPrompt.title}</h1>
@@ -3823,37 +5349,92 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                 </span>
               )}
             </div>
+            <div className="flex md:hidden items-center gap-2 pt-1 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setIsQuickFillDrawerOpen(true)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/50 text-xs font-bold transition-colors whitespace-nowrap"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>מילוי משתנים</span>
+                {selectedPromptVariables.length > 0 && (
+                  <span className="tabular-nums font-mono text-[11px]">
+                    ({selectedPromptVariables.length})
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setCoachTarget({
+                    id: selectedPrompt.id,
+                    title: selectedPrompt.title,
+                    content: selectedPrompt.content,
+                    platform: selectedPrompt.platform,
+                  })
+                }
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 text-xs font-bold transition-colors whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>מאמן AI</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const filename = exportPromptToJson(selectedPrompt, folders, categories);
+                  showToast(`יוצא בהצלחה ל-JSON (${filename})`, 'success');
+                }}
+                className="min-h-[40px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 text-xs font-bold transition-colors whitespace-nowrap"
+                title="ייצא פרומפט זה לקובץ JSON"
+              >
+                <FileCode className="w-3.5 h-3.5 text-amber-500" />
+                <span>JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const filename = exportPromptToMarkdown(selectedPrompt, folders, categories);
+                  showToast(`יוצא בהצלחה ל-Markdown (${filename})`, 'success');
+                }}
+                className="min-h-[40px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 text-xs font-bold transition-colors whitespace-nowrap"
+                title="ייצא פרומפט זה לקובץ Markdown"
+              >
+                <FileText className="w-3.5 h-3.5 text-sky-500" />
+                <span>MD</span>
+              </button>
+              <ReadAloudControls
+                isReadingAloud={isReadingAloud}
+                onToggleReadAloud={handleToggleReadAloud}
+                settings={readAloudSettings}
+                onChangeSettings={handleChangeReadAloudSettings}
+                language={appLanguage}
+                compact
+              />
+            </div>
           </div>
           
           <div className="hidden md:flex items-center gap-2 shrink-0">
-            {/* Primary Action: Copy Prompt */}
+            {/* 1. Primary Action: Copy Prompt */}
             <button 
               type="button"
               onClick={() => handleCopy(selectedPrompt.content, selectedPrompt.id)} 
-              className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-98 text-white rounded-xl font-bold text-xs sm:text-sm shadow-xs transition-all"
-              title="העתק תוכן פרומפט"
+              className={`min-h-[38px] flex items-center gap-1.5 px-4 py-2 active:scale-98 text-white rounded-xl font-bold text-xs sm:text-sm shadow-xs transition-all whitespace-nowrap ${
+                copiedCardId === selectedPrompt.id
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-indigo-600 hover:bg-indigo-700'
+              }`}
+              title="העתק תוכן פרומפט ללוח"
             >
-              <Copy className="w-4 h-4" />
-              <span>העתק</span>
+              {copiedCardId === selectedPrompt.id ? <Check className="w-4 h-4 stroke-[3]" /> : <Copy className="w-4 h-4" />}
+              <span>{copiedCardId === selectedPrompt.id ? 'הועתק!' : 'העתק ללוח'}</span>
             </button>
 
-            {/* Test in Sandbox */}
-            <button 
-              type="button"
-              onClick={() => handleQuickTest(selectedPrompt)} 
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 rounded-xl font-bold text-xs sm:text-sm transition-all"
-              title="בדוק והרץ את הפרומפט ב-Playground"
-            >
-              <Play className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span>הרץ</span>
-            </button>
-
-            {/* Edit */}
+            {/* 2. Edit */}
             {!selectedPrompt.isReadOnly && (
               <button 
                 type="button"
                 onClick={() => { setEditingPrompt(selectedPrompt); setIsEditing(true); }} 
-                className="flex items-center gap-1.5 px-3.5 py-2 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 rounded-xl font-bold text-xs sm:text-sm transition-all"
+                className="min-h-[38px] flex items-center gap-1.5 px-3.5 py-2 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 rounded-xl font-bold text-xs sm:text-sm transition-all whitespace-nowrap"
                 title="ערוך פרומפט"
               >
                 <Edit3 className="w-4 h-4 text-slate-500" />
@@ -3861,100 +5442,230 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
               </button>
             )}
 
-            {/* Fill Template */}
+            {/* 3. Quick Run in Sandbox */}
             <button 
               type="button"
-              onClick={() => { setTemplateTargetPrompt(selectedPrompt); setIsTemplateModalOpen(true); }} 
-              className="flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 rounded-xl font-bold text-xs sm:text-sm transition-all"
-              title="מילוי שדות בתבנית"
+              onClick={() => handleQuickTest(selectedPrompt)} 
+              className="min-h-[38px] flex items-center gap-1.5 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 rounded-xl font-bold text-xs sm:text-sm transition-all whitespace-nowrap"
+              title="בדוק והרץ את הפרומפט ב-Playground"
             >
-              <SlidersHorizontal className="w-4 h-4 text-slate-500" />
-              <span className="hidden xl:inline">תבנית</span>
+              <Play className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <span>הרץ</span>
             </button>
 
-            {/* Task Reminder Button */}
-            <button 
+            {/* 3b. AI Prompt Coach (Rubric + Word Diff) */}
+            <button
               type="button"
-              onClick={() => setQuickReminderPrompt(selectedPrompt)} 
-              className={`flex items-center gap-1.5 px-3 py-2 border rounded-xl font-bold text-xs sm:text-sm transition-all ${
-                selectedPrompt.reminder
-                  ? selectedPrompt.reminder.isCompleted
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
-                    : new Date(selectedPrompt.reminder.dateTime) < new Date()
-                      ? 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300'
-                      : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300'
-                  : 'border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200'
+              onClick={() =>
+                setCoachTarget({
+                  id: selectedPrompt.id,
+                  title: selectedPrompt.title,
+                  content: selectedPrompt.content,
+                  platform: selectedPrompt.platform,
+                })
+              }
+              className="min-h-[38px] flex items-center gap-1.5 px-3.5 py-2 border border-amber-200 dark:border-amber-500/30 bg-amber-50/80 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 rounded-xl font-bold text-xs sm:text-sm transition-all whitespace-nowrap"
+              title="אבחון רובריקה ושכתוב עם השוואת Diff"
+            >
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              <span>מאמן AI</span>
+            </button>
+
+            {/* Contextual Quick-Fill Trigger — only surfaced inline when variables exist */}
+            {selectedPromptVariables.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setIsQuickFillDrawerOpen(true)} 
+                className="min-h-[38px] flex items-center gap-1.5 px-3 py-2 border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/70 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 rounded-xl font-bold text-xs sm:text-sm transition-all whitespace-nowrap"
+                title="מגירת מילוי מהיר של משתנים ותצוגה מקדימה לפני העתקה"
+              >
+                <SlidersHorizontal className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span>משתנים</span>
+                <span className="text-[11px] font-mono tabular-nums">({selectedPromptVariables.length})</span>
+              </button>
+            )}
+
+            {/* 4. Clean Workspace Focus Mode Toggle */}
+            <button
+              type="button"
+              onClick={toggleCleanFocusMode}
+              aria-pressed={isCleanFocusMode}
+              className={`min-h-[38px] flex items-center gap-1.5 px-3 py-2 rounded-xl border font-bold text-xs transition-all whitespace-nowrap ${
+                isCleanFocusMode
+                  ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
+                  : 'border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300'
               }`}
-              title="הגדר או ערוך תזכורת למשימה לפרומפט זה"
+              title="מצב מיקוד נקי (Alt+F) — מסתיר פאנלים משניים"
             >
-              <Bell className={`w-4 h-4 ${selectedPrompt.reminder ? 'fill-current' : 'text-slate-500'}`} />
-              <span className="hidden xl:inline">
-                {selectedPrompt.reminder 
-                  ? selectedPrompt.reminder.isCompleted 
-                    ? 'תזכורת הושלמה' 
-                    : 'תזכורת פעילה' 
-                  : 'תזכורת'}
-              </span>
+              <Focus className="w-4 h-4" />
+              <span className="hidden xl:inline">{isCleanFocusMode ? 'יציאה ממיקוד' : 'מיקוד'}</span>
             </button>
 
-            {/* More Actions Dropdown Menu */}
-            <div className="relative">
+            {/* 5. Consolidated Power Tools Overflow Menu */}
+            <div className="relative" ref={detailMoreMenuRef}>
               <button 
                 type="button"
                 onClick={() => setIsDetailMoreMenuOpen(!isDetailMoreMenuOpen)}
-                className={`p-2 rounded-xl border transition-all ${
+                aria-expanded={isDetailMoreMenuOpen}
+                aria-haspopup="menu"
+                className={`min-h-[38px] min-w-[38px] flex items-center justify-center gap-1 px-2.5 rounded-xl border transition-all text-xs font-bold ${
                   isDetailMoreMenuOpen 
-                    ? 'bg-slate-100 dark:bg-white/10 border-indigo-400 text-indigo-600' 
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white' 
                     : 'border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300'
                 }`}
-                title="פעולות נוספות"
+                title="כלים נוספים, שיתוף, ייצוא והיסטוריה"
+                aria-label="כלים נוספים לפרומפט"
               >
-                <MoreHorizontal className="w-4.5 h-4.5" />
+                <MoreHorizontal className="w-4 h-4" />
+                <span className="hidden xl:inline">עוד</span>
               </button>
 
               {isDetailMoreMenuOpen && (
                 <div 
-                  className="absolute left-0 top-full mt-1.5 w-60 bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-2xl shadow-xl p-1.5 z-50 space-y-1 text-right text-xs"
+                  role="menu"
+                  className="absolute end-0 top-full mt-1.5 w-64 max-h-[75vh] overflow-y-auto bg-white dark:bg-[#18181b] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl p-1.5 z-50 space-y-0.5 text-start text-xs"
                   onClick={(e) => e.stopPropagation()}
                 >
+                  <div className="px-3 py-1 text-[11px] font-bold text-slate-400">
+                    עבודה ואיטרציה
+                  </div>
+
                   <button
                     type="button"
+                    role="menuitem"
+                    onClick={() => { setIsQuickFillDrawerOpen(true); setIsDetailMoreMenuOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  >
+                    <span>מילוי משתנים מהיר</span>
+                    <SlidersHorizontal className="w-4 h-4 text-indigo-500" />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => { setIsReadingMode(true); setIsDetailMoreMenuOpen(false); }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
                   >
-                    <span>מצב קריאה ממוקד</span>
+                    <span>מצב קריאה רחב (Focus)</span>
                     <BookOpen className="w-4 h-4 text-indigo-500" />
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => { setExportingPrompt(selectedPrompt); setIsExportModalOpen(true); setIsDetailMoreMenuOpen(false); }}
+                    role="menuitem"
+                    onClick={() => { handleToggleReadAloud(); setIsDetailMoreMenuOpen(false); }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
                   >
-                    <span>ייצוא כרטיס תמונה (PNG)</span>
-                    <Camera className="w-4 h-4 text-indigo-500" />
+                    <span>{isReadingAloud ? 'עצור הקראה קולית' : 'הקראה קולית'}</span>
+                    {isReadingAloud ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4 text-indigo-500" />}
                   </button>
 
                   <button
                     type="button"
+                    role="menuitem"
+                    onClick={() => { setQuickReminderPrompt(selectedPrompt); setIsDetailMoreMenuOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  >
+                    <span>{selectedPrompt.reminder ? 'ערוך תזכורת פעילה' : 'הגדר תזכורת למשימה'}</span>
+                    <Bell className={`w-4 h-4 ${selectedPrompt.reminder ? 'text-amber-500 fill-amber-500' : 'text-slate-400'}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setIsVersionDrawerOpen(true); setIsDetailMoreMenuOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span>היסטוריית גרסאות ושחזור</span>
+                      {selectedPrompt.history && selectedPrompt.history.length > 0 && (
+                        <span className="text-[10px] font-mono tabular-nums text-amber-600 dark:text-amber-400 font-bold">
+                          ({selectedPrompt.history.length})
+                        </span>
+                      )}
+                    </span>
+                    <History className="w-4 h-4 text-amber-500" />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setVersionDiffPrompt(selectedPrompt); setIsVersionDiffOpen(true); setIsDetailMoreMenuOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  >
+                    <span>השוואת גרסאות חזותית (Diff)</span>
+                    <GitFork className="w-4 h-4 text-indigo-500" />
+                  </button>
+
+                  <div className="my-1 border-t border-slate-100 dark:border-white/10" />
+                  <div className="px-3 py-1 text-[11px] font-bold text-slate-400">
+                    שיתוף וייצוא
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      setIsDetailMoreMenuOpen(false);
+                      try {
+                        const { shortUrl } = await createQuickShortShareLink(selectedPrompt);
+                        const ok = await copyTextToClipboard(shortUrl);
+                        if (ok) {
+                          showToast(`קישור ציבורי מקוצר הועתק ללוח (${shortUrl.replace(/^https?:\/\//, '')})`, 'success');
+                        } else {
+                          showToast(`קישור ציבורי מקוצר: ${shortUrl}`, 'info');
+                        }
+                      } catch {
+                        showToast('לא ניתן היה ליצור קישור מקוצר כרגע', 'error');
+                      }
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold transition-colors"
+                  >
+                    <span>שיתוף מהיר (קישור מקוצר)</span>
+                    <Link2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => { setShareTargetPrompt(selectedPrompt); setIsShareModalOpen(true); setIsDetailMoreMenuOpen(false); }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
                   >
-                    <span>שיתוף ורשתות</span>
+                    <span>שיתוף והגדרות קהילה</span>
                     <Share2 className="w-4 h-4 text-purple-500" />
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => { setQrTargetPrompt(selectedPrompt); setIsQrModalOpen(true); setIsDetailMoreMenuOpen(false); }}
+                    role="menuitem"
+                    onClick={() => {
+                      const filename = exportPromptToJson(selectedPrompt, folders, categories);
+                      setIsDetailMoreMenuOpen(false);
+                      showToast(`הפרומפט יוצא ל-JSON (${filename})`, 'success');
+                    }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
                   >
-                    <span>קוד QR לשיתוף במובייל</span>
-                    <QrCode className="w-4 h-4 text-indigo-500" />
+                    <span>ייצוא ל-JSON</span>
+                    <FileCode className="w-4 h-4 text-amber-500" />
                   </button>
 
                   <button
                     type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const filename = exportPromptToMarkdown(selectedPrompt, folders, categories);
+                      setIsDetailMoreMenuOpen(false);
+                      showToast(`הפרומפט יוצא ל-Markdown (${filename})`, 'success');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  >
+                    <span>ייצוא ל-Markdown</span>
+                    <FileText className="w-4 h-4 text-sky-500" />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => { handleExportPDF(selectedPrompt); setIsDetailMoreMenuOpen(false); }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
                   >
@@ -3964,6 +5675,32 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
                   <button
                     type="button"
+                    role="menuitem"
+                    onClick={() => { setExportingPrompt(selectedPrompt); setIsExportModalOpen(true); setIsDetailMoreMenuOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  >
+                    <span>ייצוא כרטיס תמונה (PNG)</span>
+                    <Camera className="w-4 h-4 text-indigo-500" />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setQrTargetPrompt(selectedPrompt); setIsQrModalOpen(true); setIsDetailMoreMenuOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  >
+                    <span>קוד QR לשיתוף במובייל</span>
+                    <QrCode className="w-4 h-4 text-indigo-500" />
+                  </button>
+
+                  <div className="my-1 border-t border-slate-100 dark:border-white/10" />
+                  <div className="px-3 py-1 text-[11px] font-bold text-slate-400">
+                    כלים מתקדמים וניהול
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => { handleDuplicate(selectedPrompt); setIsDetailMoreMenuOpen(false); }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
                   >
@@ -3973,6 +5710,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
 
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => { setMoveTargetId(selectedPrompt.id); setIsMoveModalOpen(true); setIsDetailMoreMenuOpen(false); }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
                   >
@@ -3980,19 +5718,29 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                     <FolderOpen className="w-4 h-4 text-amber-500" />
                   </button>
 
-                  {selectedPrompt.history && selectedPrompt.history.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => { setShowHistory(!showHistory); setIsDetailMoreMenuOpen(false); }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
-                    >
-                      <span>היסטוריית גרסאות</span>
-                      <History className="w-4 h-4 text-amber-500" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setRemixTargetPrompt(selectedPrompt); setIsRemixOpen(true); setIsDetailMoreMenuOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  >
+                    <span>רמיקס ושדרוג AI (Remix)</span>
+                    <Wand2 className="w-4 h-4 text-purple-500" />
+                  </button>
 
                   <button
                     type="button"
+                    role="menuitem"
+                    onClick={() => { setDeveloperCodePrompt(selectedPrompt); setIsDeveloperCodeOpen(true); setIsDetailMoreMenuOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  >
+                    <span>קוד מפתחים ו-SDK (Python / TS)</span>
+                    <Code2 className="w-4 h-4 text-emerald-500" />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => { handleSave({...selectedPrompt, isReadOnly: !selectedPrompt.isReadOnly}); setIsDetailMoreMenuOpen(false); }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-medium transition-colors"
                   >
@@ -4000,9 +5748,10 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                     {selectedPrompt.isReadOnly ? <Unlock className="w-4 h-4 text-emerald-500" /> : <Lock className="w-4 h-4 text-slate-400" />}
                   </button>
 
-                  <div className="pt-1 mt-1 border-t border-slate-100 dark:border-white/5">
+                  <div className="pt-1 mt-1 border-t border-slate-100 dark:border-white/10">
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => { setPromptToDelete(selectedPrompt.id); setIsDetailMoreMenuOpen(false); }}
                       className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/30 text-red-600 font-bold transition-colors"
                     >
@@ -4018,18 +5767,42 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
             <button 
               type="button"
               onClick={() => setSelectedPromptId(null)} 
-              className="p-2 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors" 
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors" 
               title="סגור תצוגה מקדימה"
+              aria-label="סגור תצוגה מקדימה"
             >
               <X className="w-4.5 h-4.5" />
             </button>
           </div>
                     </div>
 
-                    <div className="px-6 lg:px-8 py-3 bg-slate-50/50 dark:bg-white/5 border-b border-slate-100 dark:border-white/5 shrink-0 flex items-center justify-between">
-                      <div className="flex items-center gap-4 text-xs font-medium text-slate-500">
+                    <div className="px-6 lg:px-8 py-3 bg-slate-50/50 dark:bg-white/5 border-b border-slate-100 dark:border-white/5 shrink-0 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-4 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
                         <motion.div key={selectedPrompt.useCount} initial={{ scale: 1.5, color: "#3b82f6" }} animate={{ scale: 1, color: "inherit" }} transition={{ duration: 0.3 }} className="flex items-center gap-1.5"><Activity className="w-4 h-4 text-blue-500"/> שימושים: {selectedPrompt.useCount || 0}</motion.div>
                         {selectedPrompt.lastUsedAt && <div className="flex items-center gap-1.5"><History className="w-4 h-4 text-emerald-500"/> שימוש אחרון: {new Date(selectedPrompt.lastUsedAt).toLocaleDateString('he-IL')}</div>}
+                      </div>
+
+                      {/* Live Token & Character Count Indicator */}
+                      <div
+                        className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 font-medium tabular-nums"
+                        title={`הערכת טוקנים רב-לשונית · ${selectedPromptMetrics.nonWhitespaceChars.toLocaleString()} תווים ללא רווחים · ${selectedPromptMetrics.lineCount} שורות`}
+                        aria-live="polite"
+                      >
+                        <Calculator className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                        <span className="font-mono font-bold text-slate-800 dark:text-slate-100">
+                          ~{selectedPromptMetrics.estimatedTokens.toLocaleString()}
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400">טוקנים</span>
+                        <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                        <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                          {selectedPromptMetrics.charCount.toLocaleString()}
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400">תווים</span>
+                        <span className="hidden sm:inline text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                        <span className="hidden sm:inline font-mono font-semibold text-slate-700 dark:text-slate-200">
+                          {selectedPromptMetrics.wordCount.toLocaleString()}
+                        </span>
+                        <span className="hidden sm:inline text-slate-500 dark:text-slate-400">מילים</span>
                       </div>
                     </div>
                     {showHistory && selectedPrompt.history && selectedPrompt.history.length > 0 ? (
@@ -4069,7 +5842,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                                 setShowHistory(false);
                                 showToast('הפרומפט שוחזר לגרסה הקודמת בהצלחה', 'success');
                               }}
-                              className="mr-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold transition-colors"
+                              className="ms-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold transition-colors"
                             >
                               שחזר לצד ימין
                             </button>
@@ -4086,9 +5859,9 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                       </div>
                     ) : (
                       <div className="flex-1 p-6 lg:p-8 bg-slate-50 dark:bg-[#0a0a0a] selection:bg-blue-200 dark:selection:bg-blue-900/50 flex flex-col 2xl:flex-row gap-8">
-                        <div className="flex-1 flex flex-col min-w-0">
-                        {selectedPrompt.lastUsedAt && differenceInDays(new Date(), new Date(selectedPrompt.lastUsedAt)) > 30 && (
-                          <div className="mx-6 lg:mx-8 mt-6 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 rounded-xl flex items-start gap-3">
+                        <div className={`flex-1 flex flex-col min-w-0 ${isCleanFocusMode ? 'max-w-4xl mx-auto w-full' : ''}`}>
+                        {!isCleanFocusMode && selectedPrompt.lastUsedAt && differenceInDays(new Date(), new Date(selectedPrompt.lastUsedAt)) > 30 && (
+                          <div className="mb-4 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 rounded-xl flex items-start gap-3">
                             <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-500 shrink-0 mt-0.5" />
                             <div className="text-sm text-amber-800 dark:text-amber-400">
                               <span className="font-bold">שים לב:</span> לא עשית שימוש בפרומפט זה מעל ל-30 ימים. 
@@ -4096,40 +5869,6 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                             </div>
                           </div>
                         )}
-
-                          {/* Categories and Tags Bar */}
-                          {((selectedPrompt.categories && selectedPrompt.categories.length > 0) || (selectedPrompt.tags && selectedPrompt.tags.length > 0)) && (
-                            <div className="flex items-center gap-1.5 flex-wrap mb-4">
-                              {selectedPrompt.categories?.map(cId => {
-                                const cat = categories.find(c => c.id === cId || c.name === cId);
-                                const name = cat?.name || cId;
-                                const color = cat?.color || '#6366f1';
-                                return (
-                                  <span
-                                    key={cId}
-                                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-xl border shadow-2xs"
-                                    style={{
-                                      backgroundColor: `${color}15`,
-                                      color: color,
-                                      borderColor: `${color}35`
-                                    }}
-                                  >
-                                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
-                                    <span>{name}</span>
-                                  </span>
-                                );
-                              })}
-                              {selectedPrompt.tags?.map(t => {
-                                const tColor = getTagColor(t);
-                                return (
-                                  <span key={t} className="text-xs px-2.5 py-0.5 rounded-lg font-semibold border flex items-center gap-1.5" style={{ backgroundColor: `${tColor}15`, color: tColor, borderColor: `${tColor}35` }}>
-                                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: tColor }} />
-                                    <span>#{t}</span>
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
 
                           {/* Interactive Prompt Task Reminder Banner */}
                           {selectedPrompt.reminder && (
@@ -4228,6 +5967,32 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                             </div>
                           )}
 
+                          {/* Contextual Quick-Fill Variables Prompt Strip when placeholders exist */}
+                          {selectedPromptVariables.length > 0 && (
+                            <div className="mb-4 px-4 py-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-800/50 flex flex-wrap items-center justify-between gap-3">
+                              <div className="min-w-0 flex items-center gap-2.5 text-xs">
+                                <SlidersHorizontal className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                <div className="min-w-0">
+                                  <span className="font-bold text-slate-900 dark:text-white">
+                                    זוהו {selectedPromptVariables.length} משתנים להחלפה
+                                  </span>
+                                  <span className="text-slate-500 dark:text-slate-400 ms-2 hidden sm:inline font-mono">
+                                    {selectedPromptVariables.slice(0, 3).map(v => v.syntaxSample).join(' · ')}
+                                    {selectedPromptVariables.length > 3 ? ` · +${selectedPromptVariables.length - 3}` : ''}
+                                  </span>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setIsQuickFillDrawerOpen(true)}
+                                className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5" />
+                                <span>מלא והעתק</span>
+                              </button>
+                            </div>
+                          )}
+
                           {/* App-like Document Canvas Card for Prompt Content */}
                           <div className="bg-white dark:bg-[#151515] p-6 sm:p-8 rounded-3xl border border-slate-200/80 dark:border-white/5 shadow-xs mb-6">
                             <FormattedPromptView
@@ -4236,6 +6001,20 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                               showToast={showToast}
                             />
                           </div>
+
+                          {/* AI Quality Insight Widget — hidden in Clean Focus Mode */}
+                          {!isCleanFocusMode && (
+                            <div className="mb-6">
+                              <AiQualityInsight
+                                prompt={selectedPrompt}
+                                onApplyImprovement={(improved) => {
+                                  handleSave({ ...selectedPrompt, content: improved });
+                                  showToast('גרסת ה-AI המשופרת הוחלה על הפרומפט בהצלחה! ✨', 'success');
+                                }}
+                                onShowToast={showToast}
+                              />
+                            </div>
+                          )}
 
                         {selectedPrompt.exampleOutput && (
                           <div className="mb-6 p-5 bg-gradient-to-br from-indigo-50/60 to-purple-50/30 dark:from-indigo-950/20 dark:to-purple-950/10 rounded-3xl border border-indigo-100 dark:border-indigo-900/30">
@@ -4262,78 +6041,96 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
                             dir="auto"
                           />
                         </div>
-                        <RecommendationsSection
-                          prompts={prompts}
-                          currentPromptId={selectedPrompt.id}
-                          onSelectPrompt={(id) => {
-                            setSelectedPromptId(id);
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                          onQuickTest={(p) => {
-                            setSelectedPromptId(p.id);
-                            setTimeout(() => {
-                              const startBtn = document.getElementById('start-test-btn');
-                              startBtn?.click();
-                            }, 250);
-                          }}
-                        />
+                        {!isCleanFocusMode && (
+                          <RecommendationsSection
+                            prompts={prompts}
+                            currentPromptId={selectedPrompt.id}
+                            onSelectPrompt={(id) => {
+                              setSelectedPromptId(id);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            onCopyPrompt={handleCopy}
+                            copiedPromptId={copiedCardId}
+                            onQuickTest={(p) => {
+                              setSelectedPromptId(p.id);
+                              setTimeout(() => {
+                                const startBtn = document.getElementById('start-test-btn');
+                                startBtn?.click();
+                              }, 250);
+                            }}
+                          />
+                        )}
                       </div>
                       
-                      {/* Right Sidebar Sandbox */}
-                      <div className="w-full 2xl:w-[400px] shrink-0 border border-slate-200 dark:border-white/10 rounded-2xl bg-white dark:bg-[#111] shadow-sm flex flex-col mt-8 2xl:mt-0 2xl:sticky 2xl:top-0 2xl:h-[calc(100vh-140px)]">
-                         <div className="p-4 border-b border-slate-200 dark:border-white/10 font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
-                           <Bot className="w-4 h-4 text-indigo-500" /> Chat Sandbox
-                         </div>
-                         <div className="flex-1 overflow-y-auto p-4">
-                           <PromptTester 
-                              prompt={selectedPrompt} 
-                              onUpdate={handleSave} 
-                              onChain={(text) => setChainingText(text)}
-                              nextPromptName={selectedPrompt.chainNextPromptId ? prompts.find(p => p.id === selectedPrompt.chainNextPromptId)?.title : undefined}
-                              onAutoChain={(text) => {
-                                 if (selectedPrompt.chainNextPromptId) {
-                                    setChainingText(text);
-                                    const nextP = prompts.find(p => p.id === selectedPrompt.chainNextPromptId);
-                                    if (nextP) {
-                                      // Directly move to the next prompt and append chaining text
-                                      const newContent = nextP.content + "\n\n[קלט מהפרומפט הקודם]:\n" + text;
-                                      setSelectedPromptId(nextP.id);
-                                      setIsEditing(false);
-                                      setSmartVarsText(newContent);
-                                      setChainingText(null);
-                                    }
-                                 }
-                              }}
-                            />
-                         </div>
-                      </div>
+                      {/* Right Sidebar Sandbox — hidden in Clean Focus Mode */}
+                      {!isCleanFocusMode && (
+                        <div className="w-full 2xl:w-[400px] shrink-0 border border-slate-200 dark:border-white/10 rounded-2xl bg-white dark:bg-[#111] shadow-sm flex flex-col mt-8 2xl:mt-0 2xl:sticky 2xl:top-0 2xl:h-[calc(100vh-140px)]">
+                           <div className="p-4 border-b border-slate-200 dark:border-white/10 font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                             <Bot className="w-4 h-4 text-indigo-500" /> Chat Sandbox
+                           </div>
+                           <div className="flex-1 overflow-y-auto p-4">
+                             <PromptTester 
+                                prompt={selectedPrompt} 
+                                onUpdate={handleSave} 
+                                onChain={(text) => setChainingText(text)}
+                                nextPromptName={selectedPrompt.chainNextPromptId ? prompts.find(p => p.id === selectedPrompt.chainNextPromptId)?.title : undefined}
+                                onAutoChain={(text) => {
+                                   if (selectedPrompt.chainNextPromptId) {
+                                      setChainingText(text);
+                                      const nextP = prompts.find(p => p.id === selectedPrompt.chainNextPromptId);
+                                      if (nextP) {
+                                        // Directly move to the next prompt and append chaining text
+                                        const newContent = nextP.content + "\n\n[קלט מהפרומפט הקודם]:\n" + text;
+                                        setSelectedPromptId(nextP.id);
+                                        setIsEditing(false);
+                                        setSmartVarsText(newContent);
+                                        setChainingText(null);
+                                      }
+                                   }
+                                }}
+                              />
+                           </div>
+                        </div>
+                      )}
                       
                     </div>
                   )}
+
+                  <QuickFillVariablesDrawer
+                    isOpen={isQuickFillDrawerOpen}
+                    onClose={() => setIsQuickFillDrawerOpen(false)}
+                    prompt={selectedPrompt}
+                    onCopyFilled={(filledText) => {
+                      handleCopy(filledText, selectedPrompt.id);
+                    }}
+                    onRunFilled={(filledText) => {
+                      handleQuickTest({ ...selectedPrompt, content: filledText });
+                    }}
+                  />
                   </div>
                 </motion.div>
               )
             ) : (
               <motion.div key="empty" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="flex-1 hidden xl:flex items-center justify-center p-8 bg-slate-50/50 dark:bg-[#0a0a0a]">
                 <div className="text-center space-y-4">
-                  <div className="w-16 h-16 bg-white dark:bg-[#111] rounded-2xl shadow-sm border border-slate-200 dark:border-white/5 flex items-center justify-center mx-auto text-slate-300 dark:text-slate-700">
-                    <Sparkles className="w-8 h-8" />
+                  <div className="flex justify-center">
+                    <BrandLogo size="lg" />
                   </div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">PandaPrompt</h3>
+                  <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">PandaPrompt</h3>
                   <p className="text-slate-500 dark:text-slate-400 text-sm">בחר פרומפט מהרשימה כדי לצפות בו או לערוך אותו, או צור פרומפט חדש.</p>
                 </div>
               </motion.div>
             )}
-            </React.Suspense>
 </AnimatePresence>
           </>
         )}
       </div>
 
       {/* Mobile Bottom Navigation Bar */}
-      {!isReadingMode && (
+      {!isReadingMode && !isEditing && (
         <MobileBottomNav 
           currentView={currentView}
+          language={appLanguage}
           setCurrentView={(v) => {
             setSelectedPromptId(null);
             setIsEditing(false);
@@ -4355,6 +6152,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         onDelete={handleBulkDelete}
         onMove={() => { setMoveTargetId(null); setIsMoveModalOpen(true); }}
         onExport={handleBulkExport}
+        onExportPdf={() => handleOpenBatchExport(undefined, selectedIds)}
         onRename={() => setIsBulkRenameModalOpen(true)}
         onCompare={() => setShowCompare(true)}
         onTag={() => setIsBulkTagModalOpen(true)}
@@ -4367,6 +6165,10 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         }}
         prompts={prompts}
         folders={folders}
+        selectedPrompt={selectedPrompt || null}
+        allTags={allTags}
+        isDark={isDarkCurrent}
+        isFocusMode={isCleanFocusMode}
         onSelectPrompt={(id) => { 
           const p = prompts.find(pr => pr.id === id);
           if (chainingText && p) {
@@ -4375,11 +6177,87 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
              setChainingText(null);
           } else {
              setSelectedPromptId(id); 
-             setIsEditing(false); 
+             setIsEditing(false);
+             setCurrentView("library");
           }
         }}
         onSelectFolder={(id) => { setSelectedFolder(id); setCurrentView("library"); }}
-        onCreatePrompt={() => { setEditingPrompt({}); setIsEditing(true); setSelectedPromptId(null); }}
+        onSelectTag={(tag) => {
+          setSelectedTags([tag]);
+          setTagFilter(tag);
+          setSelectedFolder("all");
+          setCurrentView("library");
+          showToast(`סינון לפי תגית #${tag}`, "info");
+        }}
+        onCreatePrompt={() => { setEditingPrompt({}); setIsEditing(true); setSelectedPromptId(null); setCurrentView("library"); }}
+        onNavigateView={(view, opts) => {
+          if (view === 'community') {
+            setCommunityInitialTab(opts?.communityTab || 'discover');
+          }
+          setCurrentView(view as any);
+        }}
+        onOpenCoach={() => {
+          const target = selectedPrompt || prompts[0];
+          if (target) {
+            setCoachTarget({
+              id: target.id,
+              title: target.title,
+              content: target.content,
+              platform: target.platform,
+            });
+          } else {
+            showToast("צור פרומפט ראשון כדי להפעיל את מאמן ה-AI", "info");
+          }
+        }}
+        onToggleTheme={() => setThemeMode(isDarkCurrent ? 'light' : 'dark')}
+        onToggleFocusMode={toggleCleanFocusMode}
+        onCopyPrompt={handleCopy}
+      />
+
+      {/* AI Prompt Coach Modal (Rubric + Word-Level Diff) */}
+      <PromptOptimizerModal
+        isOpen={!!coachTarget}
+        onClose={() => setCoachTarget(null)}
+        originalPrompt={coachTarget?.content || ''}
+        promptTitle={coachTarget?.title || ''}
+        platform={coachTarget?.platform || 'general'}
+        language={appLanguage}
+        onApply={(optimizedContent, suggestedVariables) => {
+          if (coachTarget?.id) {
+            const existing = prompts.find(p => p.id === coachTarget.id);
+            if (existing) {
+              handleSave({
+                ...existing,
+                content: optimizedContent,
+                variables: suggestedVariables && suggestedVariables.length > 0 ? suggestedVariables : existing.variables,
+                isAIOptimized: true,
+              });
+              showToast(`הפרומפט "${existing.title}" שופר ונשמרה גרסה קודמת בהיסטוריה`, "success");
+              return;
+            }
+          }
+          setEditingPrompt({
+            title: coachTarget?.title || 'פרומפט משופר',
+            content: optimizedContent,
+            platform: coachTarget?.platform || 'General',
+            variables: suggestedVariables,
+            isAIOptimized: true,
+          });
+          setIsEditing(true);
+          setCurrentView("library");
+          showToast("השכתוב הועבר לעורך הפרומפטים", "success");
+        }}
+        onSaveAsNew={(title, content, suggestedVariables) => {
+          handleSave({
+            title,
+            content,
+            platform: coachTarget?.platform || 'General',
+            variables: suggestedVariables,
+            tags: ['מאמן-AI', 'משופר'],
+            isAIOptimized: true,
+          });
+          showToast(`נשמר כפרומפט חדש: "${title}"`, "success");
+        }}
       />
       
       
@@ -4492,17 +6370,33 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         setAppLanguage={setAppLanguage}
         themeMode={themeMode}
         setThemeMode={setThemeMode}
+        colorTheme={colorTheme}
+        setColorTheme={setColorTheme}
         isCurrentlyDark={isCurrentlyDark}
         handleForceToggleTheme={handleForceToggleTheme}
         promptsCount={prompts.length}
         foldersCount={folders.length}
         handleExportAll={handleExportAll}
+        handleExportCSV={handleExportCSV}
+        handleExportEncryptedZip={handleExportEncryptedZip}
+        handleRestoreEncryptedZip={handleRestoreEncryptedZip}
         handleImportAll={handleImportAll}
+        pendingQueueCount={pendingQueueCount}
+        onManualSync={handleManualSync}
         customShortcuts={customShortcuts}
         onUpdateShortcuts={(updated) => setCustomShortcuts(updated)}
         showToast={showToast}
         initialTab={settingsInitialTab}
         battery={battery}
+        autoTagOnSave={autoTagOnSave}
+        setAutoTagOnSave={setAutoTagOnSave}
+        folders={folders}
+        categories={categories}
+        allTags={allTags}
+        onSavePrompt={handleSave}
+        onCreateCategoryByName={handleCreateCategoryByName}
+        pendingIntakeCount={pendingIntakeCount}
+        onOpenTelegramFullPage={() => setCurrentView("telegram")}
       />
 
       <EnterpriseSuiteModal
@@ -4540,9 +6434,19 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         prompt={autoTagTargetPrompt}
         categories={categories}
         allTags={allTags}
-        onApplyTags={(tags, cat) => {
+        appLanguage={appLanguage}
+        onApplyTags={(tags, categoryIds, newCategoryName) => {
           if (autoTagTargetPrompt) {
-            handleSave({ ...autoTagTargetPrompt, tags, categories: [cat] });
+            const nextCategories = [...categoryIds];
+            if (newCategoryName) {
+              const createdId = handleCreateCategoryByName(newCategoryName);
+              if (createdId) nextCategories.push(createdId);
+            }
+            handleSave({
+              ...autoTagTargetPrompt,
+              tags: Array.from(new Set(tags)),
+              categories: Array.from(new Set(nextCategories)),
+            });
           }
         }}
         showToast={showToast}
@@ -4599,7 +6503,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         }}
         onShowToast={showToast}
       />
-      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onShowToast={showToast} />
+      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onShowToast={showToast} language={appLanguage} />
       <DeleteConfirmModal 
         isOpen={!!promptToDelete}
         onClose={() => setPromptToDelete(null)}
@@ -4617,7 +6521,25 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         onClose={() => setIsBulkTagModalOpen(false)}
         allTags={allTags}
         count={selectedIds.length}
+        selectedPrompts={prompts.filter(p => selectedIds.includes(p.id))}
         onConfirm={handleBulkTag}
+      />
+      <BulkTagRenameModal
+        isOpen={isBulkTagRenameOpen}
+        onClose={() => {
+          setIsBulkTagRenameOpen(false);
+          setBulkTagRenameInitialTag(null);
+        }}
+        prompts={prompts}
+        initialTag={bulkTagRenameInitialTag}
+        onConfirm={handleBulkTagRename}
+      />
+      <TagColorPickerModal
+        isOpen={!!tagForColorPicker}
+        onClose={() => setTagForColorPicker(null)}
+        tag={tagForColorPicker}
+        onShowToast={showToast}
+        onColorChanged={() => setPrompts([...prompts])}
       />
       <PromptGeneratorModal 
         isOpen={isGeneratorOpen} 
@@ -4727,7 +6649,36 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
         onShowToast={showToast}
       />
 
-      {/* Mobile Filter & Sort Bottom Sheet */}
+      {/* Advanced Search Capabilities Modal */}
+      <AdvancedSearchModal
+        isOpen={isAdvancedSearchOpen}
+        onClose={() => setIsAdvancedSearchOpen(false)}
+        prompts={prompts}
+        folders={folders}
+        categories={categories}
+        allTags={allTags}
+        onSelectPrompt={(pId) => {
+          setSelectedPromptId(pId);
+          setIsEditing(false);
+          setCurrentView("library");
+        }}
+        onApplyFiltersToLibrary={({ keyword, selectedTags: nextTags, tagMatchMode: nextMode, selectedCategory: nextCat, folderId, platform, sortBy }) => {
+          setSearchQuery(keyword || '');
+          setSelectedTags(nextTags || []);
+          setTagFilter(nextTags && nextTags.length === 1 ? nextTags[0] : 'all');
+          setTagMatchMode(nextMode || 'AND');
+          setSelectedCategory(null);
+          if (nextCat) setCategoryFilter(nextCat);
+          else if (platform) setCategoryFilter(platform);
+          else setCategoryFilter('all');
+          if (folderId) setSelectedFolder(folderId);
+          if (sortBy) setSortOrder(sortBy);
+          setCurrentView("library");
+          showToast('הוחלו סנני חיפוש מתקדם בספריה', 'info');
+        }}
+      />
+
+      {/* Mobile Filter, View Mode & Sort Bottom Sheet */}
       <MobileFilterSheet
         isOpen={isMobileFilterOpen}
         onClose={() => setIsMobileFilterOpen(false)}
@@ -4739,19 +6690,43 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
             setSelectedFolder(type);
           }
         }}
-        categoryFilter={categoryFilter}
-        onSelectCategory={setCategoryFilter}
+        categoryFilter={selectedCategory || categoryFilter}
+        onSelectCategory={(cat) => {
+          setSelectedCategory(null);
+          setCategoryFilter(cat);
+        }}
         availableCategories={availableCategories}
-        tagFilter={tagFilter}
-        onSelectTag={setTagFilter}
+        categories={categories}
+        tagFilter={effectiveSelectedTags[0] || tagFilter}
+        selectedTags={effectiveSelectedTags}
+        onToggleTag={handleToggleTagFilter}
+        tagMatchMode={tagMatchMode}
+        onChangeTagMatchMode={setTagMatchMode}
+        onOpenBulkTagRename={(initialTag) => {
+          setBulkTagRenameInitialTag(initialTag || null);
+          setIsBulkTagRenameOpen(true);
+        }}
+        onSelectTag={(nextTag) => {
+          if (nextTag === 'all') {
+            setSelectedTags([]);
+            setTagFilter('all');
+          } else {
+            setSelectedTags([nextTag]);
+            setTagFilter(nextTag);
+          }
+        }}
         availableTags={allTags}
         favoriteOnly={favoriteOnlyFilter}
         onToggleFavoriteOnly={() => setFavoriteOnlyFilter(!favoriteOnlyFilter)}
         sortOrder={sortOrder}
         onSelectSortOrder={setSortOrder}
+        viewMode={viewMode}
+        onSelectViewMode={setViewMode}
         onResetAll={() => {
           setSearchQuery('');
+          setSelectedTags([]);
           setTagFilter('all');
+          setSelectedCategory(null);
           setCategoryFilter('all');
           setFavoriteOnlyFilter(false);
           setSortOrder('recent');
@@ -4767,6 +6742,7 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
           isOpen={isMobileDetailActionsOpen}
           onClose={() => setIsMobileDetailActionsOpen(false)}
           prompt={selectedPrompt}
+          onToggleFavorite={() => toggleFavorite(selectedPrompt.id)}
           onSetReminder={() => setQuickReminderPrompt(selectedPrompt)}
           onCopyMarkdown={() => {
             const md = `# ${selectedPrompt.title}\n\n**פלטפורמה:** ${PLATFORMS[selectedPrompt.platform]?.name || selectedPrompt.platform}\n**תגיות:** ${(selectedPrompt.tags||[]).join(', ')}\n\n\`\`\`\n${selectedPrompt.content}\n\`\`\`\n`;
@@ -4784,7 +6760,9 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
           }}
           onSendEmail={() => {
             const md = `# ${selectedPrompt.title}\n\n**פלטפורמה:** ${PLATFORMS[selectedPrompt.platform]?.name || selectedPrompt.platform}\n**תגיות:** ${(selectedPrompt.tags||[]).join(', ')}\n\n${selectedPrompt.content}`;
-            window.open(`mailto:?subject=${encodeURIComponent(selectedPrompt.title)}&body=${encodeURIComponent(md)}`);
+            const mailLink = document.createElement('a');
+            mailLink.href = `mailto:?subject=${encodeURIComponent(selectedPrompt.title)}&body=${encodeURIComponent(md)}`;
+            mailLink.click();
           }}
           onExportCardImage={() => {
             setExportingPrompt(selectedPrompt);
@@ -4812,13 +6790,74 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
             setMoveTargetId(selectedPrompt.id);
             setIsMoveModalOpen(true);
           }}
+          onToggleArchive={() => {
+            const isArchived = selectedPrompt.folder === 'archive';
+            handleSave({ ...selectedPrompt, folder: isArchived ? '' : 'archive' });
+            showToast(isArchived ? 'הפרומפט שוחזר מהארכיון 📂' : 'הפרומפט הועבר לארכיון 📦', 'success');
+          }}
           onDuplicate={() => handleDuplicate(selectedPrompt)}
           onToggleReadOnly={() => handleSave({...selectedPrompt, isReadOnly: !selectedPrompt.isReadOnly})}
           onPublishCommunity={() => handlePublishToCommunity(selectedPrompt)}
-          onToggleHistory={() => setShowHistory(!showHistory)}
+          onToggleHistory={() => setIsVersionDrawerOpen(true)}
           hasHistory={Boolean(selectedPrompt.history && selectedPrompt.history.length > 0)}
           onDelete={() => setPromptToDelete(selectedPrompt.id)}
           onReadingMode={() => setIsReadingMode(true)}
+          onOpenDeveloperCode={() => {
+            setDeveloperCodePrompt(selectedPrompt);
+            setIsDeveloperCodeOpen(true);
+          }}
+          onOpenVersionDiff={() => {
+            setVersionDiffPrompt(selectedPrompt);
+            setIsVersionDiffOpen(true);
+          }}
+          onOpenRemix={() => {
+            setRemixTargetPrompt(selectedPrompt);
+            setIsRemixOpen(true);
+          }}
+          onOpenCoach={() => {
+            setCoachTarget({
+              id: selectedPrompt.id,
+              title: selectedPrompt.title,
+              content: selectedPrompt.content,
+              platform: selectedPrompt.platform,
+            });
+          }}
+          onOpenPlaybooks={() => {
+            setIsPlaybooksOpen(true);
+          }}
+        />
+      )}
+
+      {/* Version History Drawer & Restore Panel */}
+      {selectedPrompt && (
+        <VersionHistoryDrawer
+          prompt={selectedPrompt}
+          isOpen={isVersionDrawerOpen}
+          onClose={() => setIsVersionDrawerOpen(false)}
+          onRestoreVersion={(content, versionName) => {
+            handleSave({
+              ...selectedPrompt,
+              content: content,
+              currentVersionName: versionName ? `שוחזר מ-${versionName}` : undefined
+            });
+          }}
+          onCreateSnapshot={(note) => {
+            const now = new Date().toISOString();
+            const newSnapshot: PromptVersion = {
+              versionId: crypto.randomUUID ? (window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : Math.random().toString(36).substring(2) + Date.now().toString(36)) : Math.random().toString(36).substring(2),
+              content: selectedPrompt.content,
+              updatedAt: now,
+              versionName: note,
+              changeNote: note
+            };
+            const updatedHistory = [newSnapshot, ...(selectedPrompt.history || [])];
+            handleSave({
+              ...selectedPrompt,
+              currentVersionName: note,
+              history: updatedHistory
+            });
+          }}
+          showToast={showToast}
         />
       )}
       {selectedPrompt && (
@@ -4832,6 +6871,104 @@ const [appLanguage, setAppLanguage] = useState<Language>(() => {
       <OnboardingTourModal
         isOpen={isOnboardingOpen}
         onClose={() => setIsOnboardingOpen(false)}
+        onQuickAction={(action) => {
+          if (action === 'workflows') {
+            setCurrentView('workflows');
+          } else if (action === 'community_packs') {
+            setCommunityInitialTab('packs');
+            setCurrentView('community');
+          } else if (action === 'command_palette') {
+            setIsPaletteOpen(true);
+          } else if (action === 'new_prompt') {
+            handleOpenNewEditor();
+          } else if (action === 'coach') {
+            const target = selectedPrompt || prompts[0];
+            if (target) {
+              setCoachTarget({
+                id: target.id,
+                title: target.title,
+                content: target.content,
+                platform: target.platform,
+              });
+            } else {
+              handleOpenNewEditor();
+              showToast('כתוב או הדבק פרומפט ראשון ולאחר מכן הפעל את מאמן ה-AI', 'info');
+            }
+          }
+        }}
+      />
+
+      {/* Developer SDK Code Integration Modal */}
+      <DeveloperCodeModal
+        isOpen={isDeveloperCodeOpen}
+        onClose={() => setIsDeveloperCodeOpen(false)}
+        prompt={developerCodePrompt || selectedPrompt}
+        onShowToast={showToast}
+      />
+
+      {/* Prompt Playbooks Library Modal */}
+      <PromptPlaybooksModal
+        isOpen={isPlaybooksOpen}
+        onClose={() => setIsPlaybooksOpen(false)}
+        prompts={prompts}
+        activePrompt={selectedPrompt}
+        onSelectPrompt={(pId) => {
+          setSelectedPromptId(pId);
+          setIsEditing(false);
+          setCurrentView("library");
+          setIsPlaybooksOpen(false);
+        }}
+        onShowToast={showToast}
+      />
+
+      {/* AI Prompt Remix Modal */}
+      <PromptRemixModal
+        isOpen={isRemixOpen}
+        onClose={() => setIsRemixOpen(false)}
+        sourcePrompt={remixTargetPrompt || selectedPrompt}
+        onSaveRemix={(remixedPrompt) => {
+          handleSave(remixedPrompt);
+          if (remixedPrompt.id) setSelectedPromptId(remixedPrompt.id);
+        }}
+        onShowToast={showToast}
+      />
+
+      {/* Prompt Version Diff Visual Inspector Modal */}
+      <PromptVersionDiffModal
+        isOpen={isVersionDiffOpen}
+        onClose={() => setIsVersionDiffOpen(false)}
+        prompt={versionDiffPrompt || selectedPrompt}
+        onRestoreVersion={(verContent) => {
+          const target = versionDiffPrompt || selectedPrompt;
+          if (target) {
+            handleSave({
+              ...target,
+              content: verContent,
+              history: [
+                ...(target.history || []),
+                {
+                  version: (target.history?.length || 0) + 1,
+                  content: target.content,
+                  updatedAt: new Date().toISOString(),
+                  changeNote: 'שחזור גרסה קודמת'
+                }
+              ]
+            });
+          }
+        }}
+        showToast={showToast}
+      />
+
+      {/* Batch and Folder Styled PDF Export Modal */}
+      <BatchExportPdfModal
+        isOpen={isBatchExportPdfOpen}
+        onClose={() => setIsBatchExportPdfOpen(false)}
+        prompts={prompts}
+        folders={folders}
+        platforms={PLATFORMS}
+        initialFolderId={batchExportFolderId}
+        initialSelectedPromptIds={batchExportPromptIds}
+        onShowToast={showToast}
       />
       </div>
     </MotionConfig>

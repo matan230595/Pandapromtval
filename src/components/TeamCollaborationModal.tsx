@@ -19,9 +19,9 @@ interface Props {
 
 export const TeamCollaborationModal: React.FC<Props> = ({ isOpen, onClose, showToast }) => {
   const [members, setMembers] = useState<TeamMember[]>([
-    { id: '1', name: 'משה כהן (אתה)', email: 'matan1995el@gmail.com', role: 'Admin', status: 'Active', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces' },
-    { id: '2', name: 'שרה לוי', email: 'sarah.l@company.com', role: 'Editor', status: 'Active', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&fit=crop&crop=faces' },
-    { id: '3', name: 'דוד ישראלי', email: 'david.i@company.com', role: 'Viewer', status: 'Pending', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces' }
+    { id: '1', name: 'משה כהן (אתה)', email: 'matan1995el@gmail.com', role: 'Admin', status: 'Active', avatar: '' },
+    { id: '2', name: 'שרה לוי', email: 'sarah.l@company.com', role: 'Editor', status: 'Active', avatar: '' },
+    { id: '3', name: 'דוד ישראלי', email: 'david.i@company.com', role: 'Viewer', status: 'Pending', avatar: '' }
   ]);
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState<'Admin' | 'Editor' | 'Viewer'>('Editor');
@@ -40,7 +40,7 @@ export const TeamCollaborationModal: React.FC<Props> = ({ isOpen, onClose, showT
       email: newEmail.trim(),
       role: newRole,
       status: 'Pending',
-      avatar: `https://images.unsplash.com/photo-${1500000000000 + Math.floor(Math.random()*999999)}?w=100&h=100&fit=crop&crop=faces`
+      avatar: ''
     };
     setMembers([...members, newMember]);
     setNewEmail('');
@@ -66,7 +66,7 @@ export const TeamCollaborationModal: React.FC<Props> = ({ isOpen, onClose, showT
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]"
+          className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90dvh]"
         >
           {/* Header */}
           <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-indigo-600 to-violet-600 text-white">
@@ -178,7 +178,13 @@ export const TeamCollaborationModal: React.FC<Props> = ({ isOpen, onClose, showT
                     className="p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-4 hover:border-indigo-500/50 transition-all"
                   >
                     <div className="flex items-center gap-3">
-                      <img src={member.avatar} alt={member.name} className="w-10 h-10 rounded-full object-cover border-2 border-indigo-500/20" />
+                      {member.avatar ? (
+                        <img src={member.avatar} alt={member.name} className="w-10 h-10 rounded-full object-cover border border-indigo-500/20" />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-sm flex items-center justify-center border border-indigo-200 dark:border-indigo-800/60 shrink-0">
+                          {member.name.trim().charAt(0).toUpperCase()}
+                        </div>
+                      )}
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-sm text-slate-900 dark:text-white">{member.name}</span>

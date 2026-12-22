@@ -19,8 +19,8 @@ export interface ShortcutDefinition {
 export const DEFAULT_SHORTCUTS: Record<string, ShortcutDefinition> = {
   copy: {
     id: 'copy',
-    name: 'העתקת הפרומפט הנבחר',
-    description: 'מעתיק מיידית את תוכן הפרומפט הנוכחי ללוח הגזירים (Clipboard)',
+    name: 'העתקת הפרומפט הנבחר ללוח (ללא מצב קריאה)',
+    description: 'מעתיק ישירות את תוכן הפרומפט הנבחר בגריד ללוח (Clipboard), ללא צורך לעבור למצב קריאה',
     category: 'core',
     categoryLabel: 'פעולות ליבה ושמירה',
     defaultBinding: { ctrl: true, key: 'c', displayKey: 'C' }

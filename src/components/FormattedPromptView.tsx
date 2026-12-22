@@ -1,13 +1,15 @@
 import React, { useState, useMemo } from 'react';
 import { 
   Sparkles, Code, FileText, Copy, Check, Eye, Terminal, 
-  Variable, CheckCircle2, ChevronDown, ChevronUp, Layers
+  Variable, CheckCircle2, ChevronDown, ChevronUp, Layers, Tag
 } from 'lucide-react';
 import * as Prism from 'prismjs';
+import { EnhancedCodeBlock } from './EnhancedCodeBlock';
 
 interface Props {
   content: string;
   isFullscreen?: boolean;
+  fontSize?: 'normal' | 'large' | 'xlarge';
   onCopyVariable?: (varName: string) => void;
   showToast?: (message: string, type: 'success' | 'info') => void;
 }
@@ -22,6 +24,7 @@ interface Props {
 export const FormattedPromptView: React.FC<Props> = ({
   content,
   isFullscreen = false,
+  fontSize = 'normal',
   showToast
 }) => {
   const [viewMode, setViewMode] = useState<'app' | 'code'>('app');
@@ -49,7 +52,7 @@ export const FormattedPromptView: React.FC<Props> = ({
     setTimeout(() => setCopiedVar(null), 1800);
   };
 
-  // Render text with rich interactive variable chips and clean paragraphs
+  // Render text with rich interactive variable chips, power words, and clean paragraphs
   const renderedElements = useMemo(() => {
     if (!content) return null;
 
@@ -65,7 +68,7 @@ export const FormattedPromptView: React.FC<Props> = ({
         const text = trimmed.replace(/^#\s+/, '');
         return (
           <h2 key={pIdx} className="text-xl md:text-2xl font-black text-slate-900 dark:text-white pt-4 pb-2 border-b border-slate-100 dark:border-white/5 tracking-tight">
-            {renderInlineVariables(text, handleCopyVar, copiedVar)}
+            {renderRichInlineText(text, handleCopyVar, copiedVar)}
           </h2>
         );
       }
@@ -75,7 +78,7 @@ export const FormattedPromptView: React.FC<Props> = ({
         const text = trimmed.replace(/^##\s+/, '');
         return (
           <h3 key={pIdx} className="text-lg md:text-xl font-extrabold text-slate-800 dark:text-slate-100 pt-3 pb-1 tracking-tight">
-            {renderInlineVariables(text, handleCopyVar, copiedVar)}
+            {renderRichInlineText(text, handleCopyVar, copiedVar)}
           </h3>
         );
       }
@@ -85,37 +88,30 @@ export const FormattedPromptView: React.FC<Props> = ({
         const text = trimmed.replace(/^###\s+/, '');
         return (
           <h4 key={pIdx} className="text-base md:text-lg font-bold text-slate-800 dark:text-slate-200 pt-2 pb-0.5">
-            {renderInlineVariables(text, handleCopyVar, copiedVar)}
+            {renderRichInlineText(text, handleCopyVar, copiedVar)}
           </h4>
         );
       }
 
-      // Actual code block inside triple backticks (```lang ... ```)
-      if (trimmed.startsWith('```') && trimmed.endsWith('```')) {
+      // Code block inside triple backticks (```lang ... ```)
+      if (trimmed.startsWith('```')) {
         const lines = trimmed.split('\n');
-        const lang = lines[0].replace('```', '').trim() || 'javascript';
-        const codeText = lines.slice(1, -1).join('\n');
-        const highlighted = Prism.languages[lang] 
-          ? Prism.highlight(codeText, Prism.languages[lang], lang)
-          : Prism.highlight(codeText, Prism.languages.markdown, 'markdown');
+        const lang = lines[0].replace(/```/g, '').trim() || 'javascript';
+        const codeLines = lines.slice(1);
+        if (codeLines.length > 0 && codeLines[codeLines.length - 1].trim().endsWith('```')) {
+          codeLines[codeLines.length - 1] = codeLines[codeLines.length - 1].replace(/```$/, '');
+        }
+        const codeText = codeLines.join('\n').trim();
 
         return (
-          <div key={pIdx} className="my-4 rounded-2xl bg-slate-900 text-slate-100 p-4 border border-slate-800 shadow-inner overflow-x-auto text-sm font-mono dir-ltr text-left">
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 text-xs text-slate-400 font-sans">
-              <span className="font-semibold uppercase tracking-wider">{lang}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(codeText);
-                  if (showToast) showToast('הקוד הועתק ללוח', 'success');
-                }}
-                className="hover:text-white transition-colors"
-              >
-                העתק קוד
-              </button>
-            </div>
-            <pre dangerouslySetInnerHTML={{ __html: highlighted }} />
-          </div>
+          <EnhancedCodeBlock
+            key={pIdx}
+            code={codeText}
+            language={lang}
+            onCopy={() => {
+              if (showToast) showToast(`בלוק קוד (${lang.toUpperCase()}) הועתק ללוח!`, 'success');
+            }}
+          />
         );
       }
 
@@ -124,7 +120,7 @@ export const FormattedPromptView: React.FC<Props> = ({
         const text = trimmed.replace(/^>\s*/gm, '');
         return (
           <blockquote key={pIdx} className="my-3 p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/20 border-r-4 border-indigo-500 text-slate-700 dark:text-slate-300 italic text-sm md:text-base leading-relaxed">
-            {renderInlineVariables(text, handleCopyVar, copiedVar)}
+            {renderRichInlineText(text, handleCopyVar, copiedVar)}
           </blockquote>
         );
       }
@@ -150,7 +146,7 @@ export const FormattedPromptView: React.FC<Props> = ({
                     <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0 mt-2.5" />
                   )}
                   <span className="flex-1">
-                    {renderInlineVariables(cleaned, handleCopyVar, copiedVar)}
+                    {renderRichInlineText(cleaned, handleCopyVar, copiedVar)}
                   </span>
                 </li>
               );
@@ -166,7 +162,7 @@ export const FormattedPromptView: React.FC<Props> = ({
             ? 'text-lg md:text-xl leading-[2]' 
             : 'text-base md:text-lg leading-relaxed'
         }`}>
-          {renderInlineVariables(trimmed, handleCopyVar, copiedVar)}
+          {renderRichInlineText(trimmed, handleCopyVar, copiedVar)}
         </p>
       );
     });
@@ -229,22 +225,28 @@ export const FormattedPromptView: React.FC<Props> = ({
 
       {/* Content Render Canvas */}
       {viewMode === 'app' ? (
-        <div 
-          className="space-y-4 font-sans leading-relaxed selection:bg-indigo-500/20"
+        <div
+          className={`space-y-4 font-sans selection:bg-indigo-500/20 ${
+            fontSize === 'xlarge'
+              ? 'text-lg sm:text-xl leading-8'
+              : fontSize === 'large'
+                ? 'text-base sm:text-[17px] leading-relaxed'
+                : 'text-sm sm:text-base leading-relaxed'
+          }`}
           dir="auto"
         >
           {renderedElements}
         </div>
       ) : (
-        /* Monospace Code & Markdown syntax view */
-        <div 
-          className={`font-mono leading-8 whitespace-pre-wrap text-slate-800 dark:text-slate-200 p-4 bg-slate-50 dark:bg-[#0e0e0e] rounded-2xl border border-slate-200/80 dark:border-white/5 ${
-            isFullscreen ? 'text-[18px] md:text-[22px] max-w-4xl mx-auto my-8 leading-[1.8]' : 'text-[15px]'
-          }`}
-          dir="auto"
-          dangerouslySetInnerHTML={{ 
-            __html: Prism.highlight(content, Prism.languages.markdown, 'markdown') 
-          }} 
+        /* Monospace Code & Markdown syntax view with EnhancedCodeBlock */
+        <EnhancedCodeBlock
+          code={content}
+          language="markdown"
+          fileName="prompt.md"
+          showLineNumbers={true}
+          onCopy={() => {
+            if (showToast) showToast('כל תוכן הפרומפט הועתק ללוח!', 'success');
+          }}
         />
       )}
     </div>
@@ -252,45 +254,57 @@ export const FormattedPromptView: React.FC<Props> = ({
 };
 
 /**
- * Helper to parse inline text and render variables like {{var}} or $(VAR)
- * as beautiful tactile badges.
+ * Helper to parse inline text, render variables, and highlight structural power words
  */
-function renderInlineVariables(
+function renderRichInlineText(
   text: string, 
   onCopy: (v: string, e: React.MouseEvent) => void,
   copiedVar: string | null
 ): React.ReactNode {
-  const regex = /(\{\{([^{}]+)\}\}|\$\(([a-zA-Z0-9_-]+)\)|\[([A-Zא-ת0-9_\s-]{2,})\])/g;
+  // Regex matching variables OR structural power words (e.g. תפקיד:, Role:, מטרה:, Goal:, פורמט:, Format:, סגנון:, Style:)
+  const regex = /(\{\{([^{}]+)\}\}|\$\(([a-zA-Z0-9_-]+)\)|\[([A-Zא-ת0-9_\s-]{2,})\]|(תפקיד|מטרה|הנחיות|סגנון|פורמט|קהל יעד|הקשר|מגבלות|Role|Goal|Instructions|Style|Format|Context|Constraints|Output):)/gi;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   let match;
 
   while ((match = regex.exec(text)) !== null) {
-    // Add text before match
     if (match.index > lastIndex) {
       parts.push(text.substring(lastIndex, match.index));
     }
 
-    const varName = match[2] || match[3] || match[4];
     const fullMatch = match[0];
+    const varName = match[2] || match[3] || match[4];
 
-    parts.push(
-      <span
-        key={`var-${match.index}`}
-        onClick={(e) => onCopy(varName, e)}
-        className="inline-flex items-center gap-1 mx-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-950/60 dark:to-purple-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs sm:text-sm border border-indigo-200/80 dark:border-indigo-800/50 shadow-2xs hover:shadow-xs hover:border-indigo-400 dark:hover:border-indigo-500 cursor-pointer transition-all active:scale-95 select-all"
-        title={`משתנה חכם: לחץ להעתקה`}
-      >
-        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
-        <span>{fullMatch}</span>
-        {copiedVar === varName && <Check className="w-3 h-3 text-emerald-500" />}
-      </span>
-    );
+    if (varName) {
+      // Variable chip
+      parts.push(
+        <span
+          key={`var-${match.index}`}
+          onClick={(e) => onCopy(varName, e)}
+          className="inline-flex items-center gap-1 mx-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-950/60 dark:to-purple-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs sm:text-sm border border-indigo-200/80 dark:border-indigo-800/50 shadow-2xs hover:shadow-xs hover:border-indigo-400 dark:hover:border-indigo-500 cursor-pointer transition-all active:scale-95 select-all"
+          title={`משתנה חכם: לחץ להעתקה`}
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+          <span>{fullMatch}</span>
+          {copiedVar === varName && <Check className="w-3 h-3 text-emerald-500" />}
+        </span>
+      );
+    } else {
+      // Power word / structural keyword badge
+      parts.push(
+        <span
+          key={`kw-${match.index}`}
+          className="inline-flex items-center gap-1 mx-0.5 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-extrabold text-xs border border-amber-200/80 dark:border-amber-800/50 shadow-2xs"
+          title="מילת מפתח עוצמתית במבנה הפרומפט"
+        >
+          <span>{fullMatch}</span>
+        </span>
+      );
+    }
 
     lastIndex = regex.lastIndex;
   }
 
-  // Add trailing text
   if (lastIndex < text.length) {
     parts.push(text.substring(lastIndex));
   }

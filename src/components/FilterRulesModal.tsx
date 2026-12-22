@@ -48,7 +48,7 @@ export const FilterRulesModal: React.FC<Props> = ({ isOpen, onClose, rules, setR
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 10 }}
         onClick={e => e.stopPropagation()}
-        className="bg-white dark:bg-[#111] rounded-3xl p-6 w-full max-w-2xl shadow-2xl border border-slate-200 dark:border-white/10 max-h-[85vh] flex flex-col"
+        className="bg-white dark:bg-[#111] rounded-3xl p-6 w-full max-w-2xl shadow-2xl border border-slate-200 dark:border-white/10 max-h-[85dvh] flex flex-col"
       >
         <div className="flex items-center justify-between mb-6 shrink-0">
           <h3 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">

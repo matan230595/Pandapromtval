@@ -5,75 +5,190 @@
       "description": "User profile information.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" },
-        "displayName": { "type": "string" },
-        "photoURL": { "type": "string" },
-        "bio": { "type": "string" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 350000 },
+        "bio": { "type": "string", "maxLength": 1000 },
         "socialLinks": { "type": "object" },
         "followers": { "type": "array" },
-        "following": { "type": "array" }
+        "following": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "preferences": { "type": "object" }
       }
     },
     "Folder": {
       "title": "Folder",
-      "description": "Folder containing prompts.",
+      "description": "User folder organizing prompts.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "color": { "type": "string" },
-        "icon": { "type": "string" },
-        "sharedWith": { "type": "array" }
-      }
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "color": { "type": "string", "maxLength": 32 },
+        "icon": { "type": "string", "maxLength": 64 },
+        "sharedWith": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "User-defined category for classifying prompts with color, icon, and description.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "color": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "icon": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "color"]
+    },
+    "Tag": {
+      "title": "Tag",
+      "description": "Normalized user tag metadata supporting Hebrew and English labels, custom colors, and usage counts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "color": { "type": "string", "maxLength": 32 },
+        "usageCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name"]
+    },
+    "KanbanColumn": {
+      "title": "KanbanColumn",
+      "description": "User-defined custom workflow status column on the Kanban board.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 200 },
+        "color": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "label", "color", "order"]
     },
     "Prompt": {
       "title": "Prompt",
-      "description": "A user's prompt.",
+      "description": "A user-generated prompt with folder, tags, categories, language direction, and usage telemetry.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "title": { "type": "string" },
-        "content": { "type": "string" },
-        "platform": { "type": "string" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "platform": { "type": "string", "maxLength": 80 },
         "tags": { "type": "array" },
-        "folder": { "type": "string" },
-        "projectId": { "type": "string" },
+        "categories": { "type": "array" },
+        "folder": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
         "favorite": { "type": "boolean" },
-        "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
         "useCount": { "type": "number" },
-        "language": { "type": "string" },
+        "language": { "type": "string", "enum": ["he", "en"] },
         "isPublic": { "type": "boolean" }
       },
       "required": ["id", "title", "content"]
     },
     "PublicPrompt": {
       "title": "PublicPrompt",
-      "description": "A prompt shared with the community.",
+      "description": "A prompt shared publicly with the community.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "authorId": { "type": "string" },
-        "authorName": { "type": "string" },
-        "title": { "type": "string" },
-        "content": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "platform": { "type": "string", "maxLength": 80 },
+        "type": { "type": "string", "enum": ["text", "image", "code"] },
+        "tags": { "type": "array" },
+        "categories": { "type": "array" },
         "likes": { "type": "array" },
-        "commentsCount": { "type": "number" }
-      }
+        "ratings": { "type": "object", "description": "Map of userId to numeric star rating (1-5)." },
+        "ratingsCount": { "type": "number" },
+        "averageRating": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "useCount": { "type": "number" },
+        "trendingScore": { "type": "number" }
+      },
+      "required": ["id", "authorId", "title", "content"]
     },
     "PromptComment": {
       "title": "PromptComment",
       "description": "A comment on a public prompt.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "promptId": { "type": "string" },
-        "authorId": { "type": "string" },
-        "authorName": { "type": "string" },
-        "text": { "type": "string" },
-        "createdAt": { "type": "string" }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "promptId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 5000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "promptId", "authorId", "text"]
+    },
+    "SharedLink": {
+      "title": "SharedLink",
+      "description": "A privately or unlisted shared prompt snapshot for direct link or friend sharing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "promptId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "visibility": { "type": "string", "enum": ["unlisted", "private_friends"] },
+        "recipientEmails": { "type": "array" },
+        "message": { "type": "string", "maxLength": 1000 },
+        "allowRemix": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "platform": { "type": "string", "maxLength": 80 },
+        "tags": { "type": "array" },
+        "categories": { "type": "array" },
+        "type": { "type": "string", "enum": ["text", "image", "code"] },
+        "variables": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "promptId", "ownerId", "ownerName", "visibility", "title", "content", "createdAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User-scoped settings such as tag taxonomy and preferences.",
+      "type": "object",
+      "properties": {
+        "tags": { "type": "array" },
+        "categories": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "preferences": { "type": "object" }
+      }
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User-submitted moderation report for a community prompt.",
+      "type": "object",
+      "properties": {
+        "promptId": { "type": "string", "maxLength": 128 },
+        "promptTitle": { "type": "string", "maxLength": 200 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "reporterId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["promptId", "reporterId", "reason", "createdAt"]
     }
   },
   "firestore": {
@@ -83,11 +198,27 @@
     },
     "/users/{userId}/prompts/{promptId}": {
       "schema": { "$ref": "#/entities/Prompt" },
-      "description": "User private prompts"
+      "description": "User private prompts with folder, category IDs, and tag references"
     },
     "/users/{userId}/folders/{folderId}": {
       "schema": { "$ref": "#/entities/Folder" },
       "description": "User private folders"
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "User private categories with color, icon, and description"
+    },
+    "/users/{userId}/tags/{tagId}": {
+      "schema": { "$ref": "#/entities/Tag" },
+      "description": "User private tag taxonomy with usage counters and colors"
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User settings and tag taxonomy preferences"
+    },
+    "/users/{userId}/kanban_columns/{columnId}": {
+      "schema": { "$ref": "#/entities/KanbanColumn" },
+      "description": "User-defined custom columns for the Kanban workflow board"
     },
     "/public_prompts/{promptId}": {
       "schema": { "$ref": "#/entities/PublicPrompt" },
@@ -96,6 +227,14 @@
     "/public_prompts/{promptId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/PromptComment" },
       "description": "Comments on community prompts"
+    },
+    "/shared_links/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedLink" },
+      "description": "Private friend shares and unlisted direct share links"
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Community moderation reports (write-only for signed-in users)"
     }
   }
 }

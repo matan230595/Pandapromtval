@@ -127,7 +127,7 @@ export const BulkOrganizerModal: React.FC<BulkOrganizerModalProps> = ({
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.95, opacity: 0 }}
-        className="bg-white dark:bg-[#121212] rounded-2xl max-w-3xl w-full border border-slate-200 dark:border-white/10 shadow-2xl flex flex-col max-h-[90vh] overflow-hidden"
+        className="bg-white dark:bg-[#121212] rounded-2xl max-w-3xl w-full border border-slate-200 dark:border-white/10 shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden"
       >
         {/* Header */}
         <div className="p-6 border-b border-slate-200 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-white/[0.02]">

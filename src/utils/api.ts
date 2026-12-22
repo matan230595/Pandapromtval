@@ -12,7 +12,11 @@ export async function apiFetch(resource: string | URL | Request, config?: Reques
 
   let finalConfig = config || {};
   
-  if (url.startsWith('/api/gemini/')) {
+  if (
+    url.startsWith('/api/gemini/') ||
+    url.startsWith('/api/telegram/') ||
+    url.startsWith('/api/intake/')
+  ) {
     if (auth.currentUser) {
       const token = await auth.currentUser.getIdToken();
       finalConfig.headers = {

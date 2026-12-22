@@ -39,7 +39,7 @@ export const OfflineSecuritySettingsModal: React.FC<Props> = ({ isOpen, onClose,
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]"
+          className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90dvh]"
         >
           {/* Header */}
           <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-teal-600 to-emerald-600 text-white">
@@ -49,8 +49,8 @@ export const OfflineSecuritySettingsModal: React.FC<Props> = ({ isOpen, onClose,
               </div>
               <div>
                 <h3 className="text-lg font-black tracking-tight flex items-center gap-2">
-                  אבטחת מידע מקומית ומצב אופליין (PWA & Security)
-                  <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full font-normal">Offline Vault</span>
+                  אבטחת מידע מקומית ומצב אופליין
+                  <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full font-normal">כספת אופליין</span>
                 </h3>
                 <p className="text-xs text-teal-100">ניהול הצפנת נתונים מקומית וסנכרון אוטומטי ללא חיבור לאינטרנט</p>
               </div>

@@ -2,83 +2,379 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
     match /{document=**} {
       allow read, write: if false;
     }
 
+    // Core Identity & Format Primitives
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
     function isSignedIn() { return request.auth != null; }
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
     function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
-
-    function isValidPrompt(data) {
-      return data.keys().hasAll(['id', 'title', 'content']) 
-        && data.id is string && data.id.size() <= 128
-        && data.title is string && data.title.size() <= 200
-        && data.content is string && data.content.size() <= 50000;
+    function isVerifiedEmailInList(emailList) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && emailList is list
+        && request.auth.token.email in emailList;
+    }
+    function preservesCreatedAt() {
+      return !('createdAt' in existing())
+        || existing().createdAt == null
+        || !('createdAt' in incoming())
+        || incoming().createdAt == existing().createdAt;
     }
 
-    function isValidFolder(data) {
+    // Entity Validation Blueprints
+    function isValidPrompt(data, docId) {
+      return data.keys().hasAll(['id', 'title', 'content'])
+        && isValidId(data.id)
+        && data.id == docId
+        && data.title is string && data.title.size() <= 200
+        && data.content is string && data.content.size() <= 50000
+        && (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 3000))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 10000))
+        && (!('summary' in data) || data.summary == null || (data.summary is string && data.summary.size() <= 3000))
+        && (!('folder' in data) || data.folder == null || (data.folder is string && data.folder.size() <= 128))
+        && (!('platform' in data) || data.platform == null || (data.platform is string && data.platform.size() <= 80))
+        && (!('language' in data) || data.language == null || (data.language in ['he', 'en']))
+        && (!('favorite' in data) || (data.favorite is bool))
+        && (!('isPublic' in data) || (data.isPublic is bool))
+        && (!('useCount' in data) || (data.useCount is number && data.useCount >= 0))
+        && (!('createdAt' in data) || data.createdAt == null || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 25 && (data.tags.size() == 0 || data.tags[0] is string)))
+        && (!('categories' in data) || (data.categories is list && data.categories.size() <= 15 && (data.categories.size() == 0 || data.categories[0] is string)))
+        && (!('variables' in data) || data.variables == null || (data.variables is list && data.variables.size() <= 50 && (data.variables.size() == 0 || data.variables[0] is string)))
+        && (!('usageHistory' in data) || data.usageHistory == null || (data.usageHistory is list && data.usageHistory.size() <= 2000 && (data.usageHistory.size() == 0 || data.usageHistory[0] is string)));
+    }
+
+    function isValidFolder(data, docId) {
       return data.keys().hasAll(['id', 'name'])
-        && data.id is string && data.id.size() <= 128
-        && data.name is string && data.name.size() <= 100;
+        && data.keys().hasOnly(['id', 'name', 'color', 'icon', 'sharedWith', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == docId
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && (!('color' in data) || data.color == null || (data.color is string && data.color.size() <= 32))
+        && (!('icon' in data) || data.icon == null || (data.icon is string && data.icon.size() <= 64))
+        && (!('sharedWith' in data) || (data.sharedWith is list && data.sharedWith.size() <= 50 && (data.sharedWith.size() == 0 || data.sharedWith[0] is string)))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
-    function isValidPublicPrompt(data) {
+    function isValidCategory(data, docId) {
+      return data.keys().hasAll(['id', 'name', 'color'])
+        && data.keys().hasOnly(['id', 'name', 'color', 'icon', 'description', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == docId
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.color is string && data.color.size() > 0 && data.color.size() <= 32
+        && (!('icon' in data) || data.icon == null || (data.icon is string && data.icon.size() <= 64))
+        && (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 300))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidTag(data, docId) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.keys().hasOnly(['id', 'name', 'color', 'usageCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == docId
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 60
+        && (!('color' in data) || data.color == null || (data.color is string && data.color.size() <= 32))
+        && (!('usageCount' in data) || (data.usageCount is number && data.usageCount >= 0))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'bio',
+          'socialLinks', 'followers', 'following', 'createdAt', 'updatedAt', 'preferences'
+        ])
+        && !('role' in data)
+        && !('isAdmin' in data)
+        && (!('uid' in data) || (data.uid is string && data.uid == request.auth.uid))
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
+        && (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 350000))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
+        && (!('socialLinks' in data) || data.socialLinks is map)
+        && (!('followers' in data) || (data.followers is list && data.followers.size() <= 5000))
+        && (!('following' in data) || (data.following is list && data.following.size() <= 5000))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('preferences' in data) || data.preferences is map);
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasOnly(['tags', 'categories', 'updatedAt', 'preferences'])
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 500))
+        && (!('categories' in data) || (data.categories is list && data.categories.size() <= 100))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('preferences' in data) || data.preferences is map);
+    }
+
+    function isValidKanbanColumn(data, docId) {
+      return data.keys().hasAll(['id', 'label', 'color', 'order'])
+        && data.keys().hasOnly(['id', 'label', 'description', 'color', 'order', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == docId
+        && data.label is string && data.label.size() > 0 && data.label.size() <= 60
+        && data.color is string && data.color.size() > 0 && data.color.size() <= 32
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 200))
+        && (!('createdAt' in data) || data.createdAt == null || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['promptId', 'reporterId', 'reason', 'createdAt'])
+        && data.keys().hasOnly(['promptId', 'promptTitle', 'authorId', 'reporterId', 'reason', 'notes', 'createdAt'])
+        && data.promptId is string && data.promptId.size() > 0 && data.promptId.size() <= 128
+        && data.reporterId is string && data.reporterId == request.auth.uid
+        && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 80
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('promptTitle' in data) || (data.promptTitle is string && data.promptTitle.size() <= 200))
+        && (!('authorId' in data) || (data.authorId is string && data.authorId.size() <= 128))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000));
+    }
+
+    function isValidPublicPrompt(data, docId) {
       return data.keys().hasAll(['id', 'authorId', 'title', 'content'])
-        && data.id is string && data.id.size() <= 128
-        && data.authorId == request.auth.uid
-        && data.title is string && data.title.size() <= 200
-        && data.content is string && data.content.size() <= 50000;
+        && isValidId(data.id)
+        && data.id == docId
+        && data.authorId is string && data.authorId == request.auth.uid
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.content is string && data.content.size() > 0 && data.content.size() <= 50000
+        && (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 3000))
+        && (!('authorName' in data) || data.authorName == null || (data.authorName is string && data.authorName.size() <= 120))
+        && (!('authorPhoto' in data) || data.authorPhoto == null || (data.authorPhoto is string && data.authorPhoto.size() <= 350000))
+        && (!('platform' in data) || data.platform == null || (data.platform is string && data.platform.size() <= 80))
+        && (!('type' in data) || data.type == null || (data.type in ['text', 'image', 'code']))
+        && (!('language' in data) || data.language == null || (data.language in ['he', 'en']))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 25 && (data.tags.size() == 0 || data.tags[0] is string)))
+        && (!('categories' in data) || (data.categories is list && data.categories.size() <= 15 && (data.categories.size() == 0 || data.categories[0] is string)))
+        && (!('likes' in data) || (data.likes is list && data.likes.size() <= 10000 && (data.likes.size() == 0 || data.likes[0] is string)))
+        && (!('ratings' in data) || (data.ratings is map && data.ratings.size() <= 5000))
+        && (!('ratingsCount' in data) || (data.ratingsCount is number && data.ratingsCount >= 0 && data.ratingsCount <= 1000000))
+        && (!('averageRating' in data) || (data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5))
+        && (!('commentsCount' in data) || (data.commentsCount is number && data.commentsCount >= 0))
+        && (!('useCount' in data) || (data.useCount is number && data.useCount >= 0))
+        && (!('trendingScore' in data) || (data.trendingScore is number))
+        && (!('createdAt' in data) || data.createdAt == null || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
-    function isValidComment(data) {
+    function isValidPublicPromptEngagement(data) {
+      return (!('likes' in data) || (data.likes is list && data.likes.size() <= 10000 && (data.likes.size() == 0 || data.likes[0] is string)))
+        && (!('commentsCount' in data) || (data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 1000000))
+        && (!('ratings' in data) || (data.ratings is map && data.ratings.size() <= 5000))
+        && (!('ratingsCount' in data) || (data.ratingsCount is number && data.ratingsCount >= 0 && data.ratingsCount <= 1000000))
+        && (!('averageRating' in data) || (data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5))
+        && (!('trendingScore' in data) || (data.trendingScore is number))
+        && (!('useCount' in data) || (data.useCount is number && data.useCount >= 0 && data.useCount <= 10000000));
+    }
+
+    function isValidUserRatingUpdate() {
+      return !('ratings' in incoming().diff(existing()).affectedKeys())
+        || (
+          incoming().ratings is map
+          && incoming().ratings.size() <= 5000
+          && (
+            ('ratings' in existing() && existing().ratings is map)
+              ? incoming().ratings.diff(existing().ratings).affectedKeys().hasOnly([request.auth.uid])
+              : incoming().ratings.keys().hasOnly([request.auth.uid])
+          )
+          && (
+            !(request.auth.uid in incoming().ratings)
+            || (
+              incoming().ratings[request.auth.uid] is number
+              && incoming().ratings[request.auth.uid] >= 1
+              && incoming().ratings[request.auth.uid] <= 5
+            )
+          )
+        );
+    }
+
+    function isValidComment(data, promptId, commentId) {
       return data.keys().hasAll(['id', 'promptId', 'authorId', 'text'])
-        && data.id is string && data.id.size() <= 128
-        && data.promptId is string && data.promptId.size() <= 128
-        && data.authorId == request.auth.uid
-        && data.text is string && data.text.size() <= 5000;
+        && data.keys().hasOnly(['id', 'promptId', 'authorId', 'authorName', 'authorPhoto', 'text', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == commentId
+        && isValidId(data.promptId)
+        && data.promptId == promptId
+        && data.authorId is string && data.authorId == request.auth.uid
+        && data.text is string && data.text.size() > 0 && data.text.size() <= 5000
+        && (!('authorName' in data) || data.authorName == null || (data.authorName is string && data.authorName.size() <= 120))
+        && (!('authorPhoto' in data) || data.authorPhoto == null || (data.authorPhoto is string && data.authorPhoto.size() <= 350000))
+        && (!('createdAt' in data) || data.createdAt == null || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
+    function isValidSharedLink(data) {
+      return data.keys().hasAll(['id', 'promptId', 'ownerId', 'ownerName', 'visibility', 'title', 'content', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'promptId', 'ownerId', 'ownerName', 'visibility',
+          'recipientEmails', 'message', 'allowRemix',
+          'title', 'description', 'content', 'platform',
+          'tags', 'categories', 'type', 'variables',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.promptId is string && data.promptId.size() > 0 && data.promptId.size() <= 128
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.ownerName is string && data.ownerName.size() <= 120
+        && data.visibility in ['unlisted', 'private_friends']
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.content is string && data.content.size() > 0 && data.content.size() <= 50000
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 2000))
+        && (!('message' in data) || (data.message is string && data.message.size() <= 1000))
+        && (!('platform' in data) || (data.platform is string && data.platform.size() <= 80))
+        && (!('type' in data) || (data.type in ['text', 'image', 'code']))
+        && (!('allowRemix' in data) || (data.allowRemix is bool))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 20 && (data.tags.size() == 0 || data.tags[0] is string)))
+        && (!('categories' in data) || (data.categories is list && data.categories.size() <= 10 && (data.categories.size() == 0 || data.categories[0] is string)))
+        && (!('variables' in data) || (data.variables is list && data.variables.size() <= 30 && (data.variables.size() == 0 || data.variables[0] is string)))
+        && (!('recipientEmails' in data) || (data.recipientEmails is list && data.recipientEmails.size() <= 20 && (data.recipientEmails.size() == 0 || data.recipientEmails[0] is string)))
+        && (data.visibility != 'unlisted' || !('recipientEmails' in data) || data.recipientEmails.size() == 0);
+    }
+
+    // User-Scoped Private Collections (Strict Owner Isolation)
     match /users/{userId} {
       allow read: if isOwner(userId);
-      allow create: if isOwner(userId);
-      allow update: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile(incoming());
+      allow update: if isOwner(userId)
+        && isValidUserProfile(incoming())
+        && (!('uid' in existing()) || !('uid' in incoming()) || incoming().uid == existing().uid)
+        && preservesCreatedAt();
 
       match /prompts/{promptId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidPrompt(incoming());
-        allow update: if isOwner(userId) && isValidPrompt(incoming());
-        allow delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(promptId) && isValidPrompt(incoming(), promptId);
+        allow update: if isOwner(userId) && isValidId(promptId) && isValidPrompt(incoming(), promptId) && preservesCreatedAt();
+        allow delete: if isOwner(userId) && isValidId(promptId);
       }
 
       match /folders/{folderId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidFolder(incoming());
-        allow update: if isOwner(userId) && isValidFolder(incoming());
-        allow delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(folderId) && isValidFolder(incoming(), folderId);
+        allow update: if isOwner(userId) && isValidId(folderId) && isValidFolder(incoming(), folderId) && preservesCreatedAt();
+        allow delete: if isOwner(userId) && isValidId(folderId);
+      }
+
+      match /categories/{categoryId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(categoryId) && isValidCategory(incoming(), categoryId);
+        allow update: if isOwner(userId) && isValidId(categoryId) && isValidCategory(incoming(), categoryId) && preservesCreatedAt();
+        allow delete: if isOwner(userId) && isValidId(categoryId);
+      }
+
+      match /tags/{tagId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(tagId) && isValidTag(incoming(), tagId);
+        allow update: if isOwner(userId) && isValidId(tagId) && isValidTag(incoming(), tagId) && preservesCreatedAt();
+        allow delete: if isOwner(userId) && isValidId(tagId);
+      }
+
+      match /settings/{settingId} {
+        allow read: if isOwner(userId) && isValidId(settingId);
+        allow create: if isOwner(userId) && isValidId(settingId) && isValidUserSettings(incoming());
+        allow update: if isOwner(userId) && isValidId(settingId) && isValidUserSettings(incoming());
+        allow delete: if isOwner(userId) && isValidId(settingId);
+      }
+
+      match /kanban_columns/{columnId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(columnId) && isValidKanbanColumn(incoming(), columnId);
+        allow update: if isOwner(userId)
+          && isValidId(columnId)
+          && isValidKanbanColumn(incoming(), columnId)
+          && incoming().id == existing().id
+          && preservesCreatedAt()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'description', 'color', 'order', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(columnId);
       }
     }
 
+    // Community Public Prompts & Comments
     match /public_prompts/{promptId} {
-      allow read: if true; 
-      allow create: if isSignedIn() && isValidPublicPrompt(incoming());
-      allow update: if isSignedIn() && (
-        (existing().authorId == request.auth.uid && isValidPublicPrompt(incoming())) ||
-        (incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'commentsCount', 'ratings', 'ratingsCount', 'averageRating', 'trendingScore']))
+      allow read: if true;
+      allow create: if isSignedIn() && isValidId(promptId) && isValidPublicPrompt(incoming(), promptId);
+      allow update: if isSignedIn() && isValidId(promptId) && (
+        // Tier 1: Author editing their own public prompt
+        (
+          existing().authorId == request.auth.uid
+          && incoming().authorId == existing().authorId
+          && incoming().id == existing().id
+          && preservesCreatedAt()
+          && isValidPublicPrompt(incoming(), promptId)
+        ) ||
+        // Tier 2: Authenticated community engagement (likes, commentsCount, per-user ratings 1-5, useCount)
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'commentsCount', 'ratings', 'ratingsCount', 'averageRating', 'trendingScore', 'useCount'])
+          && isValidPublicPromptEngagement(incoming())
+          && isValidUserRatingUpdate()
+        )
       );
-      allow delete: if isSignedIn() && existing().authorId == request.auth.uid;
+      allow delete: if isSignedIn() && isValidId(promptId) && existing().authorId == request.auth.uid;
 
       match /comments/{commentId} {
         allow read: if true;
-        allow create: if isSignedIn() && isValidComment(incoming());
-        allow update: if isSignedIn() && existing().authorId == request.auth.uid && isValidComment(incoming());
-        allow delete: if isSignedIn() && existing().authorId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(promptId)
+          && isValidId(commentId)
+          && isValidComment(incoming(), promptId, commentId)
+          && exists(/databases/$(database)/documents/public_prompts/$(promptId));
+        allow update: if isSignedIn()
+          && isValidId(promptId)
+          && isValidId(commentId)
+          && existing().authorId == request.auth.uid
+          && incoming().authorId == existing().authorId
+          && incoming().id == existing().id
+          && incoming().promptId == existing().promptId
+          && preservesCreatedAt()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt'])
+          && isValidComment(incoming(), promptId, commentId);
+        allow delete: if isSignedIn() && isValidId(promptId) && isValidId(commentId) && existing().authorId == request.auth.uid;
       }
     }
 
+    // Shared Prompt Links (Unlisted & Verified-Email Private Shares)
+    match /shared_links/{shareId} {
+      allow get: if isValidId(shareId) && (
+        existing().visibility == 'unlisted' ||
+        isOwner(existing().ownerId) ||
+        ('recipientEmails' in existing() && isVerifiedEmailInList(existing().recipientEmails))
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        ('recipientEmails' in existing() && isVerifiedEmailInList(existing().recipientEmails))
+      );
+      allow create: if isSignedIn() && isValidId(shareId) && isValidSharedLink(incoming()) && incoming().id == shareId;
+      allow update: if isSignedIn() && isValidId(shareId) && isValidSharedLink(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().promptId == existing().promptId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'visibility', 'recipientEmails', 'message', 'allowRemix',
+          'title', 'description', 'content', 'platform',
+          'tags', 'categories', 'type', 'variables', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(shareId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Moderation Reports (Write-Only for Signed-In Users)
     match /reports/{reportId} {
-      allow create: if isSignedIn() || true;
+      allow create: if isSignedIn() && isValidId(reportId) && isValidReport(incoming());
       allow read, update, delete: if false;
     }
   }

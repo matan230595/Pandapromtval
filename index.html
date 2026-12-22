@@ -1,25 +1,39 @@
 <!doctype html>
 <html lang="he" dir="rtl">
   <head>
-    <link rel="icon" href="/favicon-48.png" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/jpeg" href="/logo.png" />
+    <link rel="apple-touch-icon" href="/logo.png" />
+    <meta property="og:image" content="/logo.png" />
     <meta name="theme-color" content="#4f46e5" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="PandaPrompt" />
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PandaPrompt | אפליקציה מתקדמת לשמירה וארגון פרומפטים</title>
-    <meta name="description" content="אפליקציה מתקדמת לשמירה, ארגון, חיפוש ושימוש חוזר בפרומפטים ל-AI בעברית." />
-    <meta property="og:title" content="PandaPrompt | אפליקציה מתקדמת לשמירה וארגון פרומפטים" />
-    <meta property="og:description" content="אפליקציה מתקדמת לשמירה, ארגון, חיפוש ושימוש חוזר בפרומפטים ל-AI בעברית." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>PandaPrompt | סביבת עבודה לפרומפטים, שרשראות AI ומאמן פרומפטים</title>
+    <meta name="description" content="סביבת עבודה חכמה לניהול פרומפטים, הרצת שרשראות AI מול Gemini, מאמן פרומפטים עם רובריקה ו-Diff, בדיקות חיות וערכות קהילה." />
+    <meta property="og:title" content="PandaPrompt | סביבת עבודה לפרומפטים, שרשראות AI ומאמן פרומפטים" />
+    <meta property="og:description" content="סביבת עבודה חכמה לניהול פרומפטים, הרצת שרשראות AI מול Gemini, מאמן פרומפטים עם רובריקה ו-Diff, בדיקות חיות וערכות קהילה." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Rubik:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Rubik:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('promptvault_theme') || 'system';
+          var isDark =
+            mode === 'dark' ||
+            (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches) ||
+            (mode === 'scheduled' && (new Date().getHours() >= 20 || new Date().getHours() < 7));
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 transition-colors duration-200">
+  <body class="bg-slate-50 dark:bg-[#0b0d13] text-slate-900 dark:text-slate-100 transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

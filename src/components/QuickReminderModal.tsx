@@ -1,9 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  X, Bell, Clock, Calendar, AlertTriangle, Check, Trash2, Zap, ArrowRight 
+  X, Bell, Clock, Calendar, AlertTriangle, Check, Trash2, Volume2, Play
 } from 'lucide-react';
-import { Prompt, PromptReminder } from '../types';
+import { Prompt, PromptReminder, ReminderPriority } from '../types';
+import {
+  SOUND_PRESETS,
+  ReminderSoundType,
+  getReminderSoundPreference,
+  setReminderSoundPreference,
+  playReminderChime,
+} from '../utils/notificationSound';
 
 interface Props {
   isOpen: boolean;
@@ -21,13 +28,21 @@ export const QuickReminderModal: React.FC<Props> = ({
   onShowToast
 }) => {
   const [dateTime, setDateTime] = useState('');
-  const [priority, setPriority] = useState<'normal' | 'high' | 'urgent'>('normal');
+  const [priority, setPriority] = useState<ReminderPriority>('medium');
   const [note, setNote] = useState('');
+  const [alertSound, setAlertSound] = useState<ReminderSoundType>(() => getReminderSoundPreference());
 
   useEffect(() => {
     if (prompt?.reminder) {
       setDateTime(prompt.reminder.dateTime || '');
-      setPriority(prompt.reminder.priority || 'normal');
+      const rawPriority = prompt.reminder.priority;
+      if (rawPriority === 'low') {
+        setPriority('low');
+      } else if (rawPriority === 'high' || rawPriority === 'urgent') {
+        setPriority('high');
+      } else {
+        setPriority('medium');
+      }
       setNote(prompt.reminder.note || '');
     } else {
       // Default to tomorrow 09:00
@@ -35,7 +50,7 @@ export const QuickReminderModal: React.FC<Props> = ({
       tomorrow.setDate(tomorrow.getDate() + 1);
       tomorrow.setHours(9, 0, 0, 0);
       setDateTime(formatDateTimeLocal(tomorrow));
-      setPriority('normal');
+      setPriority('medium');
       setNote('');
     }
   }, [prompt, isOpen]);
@@ -52,9 +67,11 @@ export const QuickReminderModal: React.FC<Props> = ({
     return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
   }
 
-  const applyPreset = (preset: '2h' | 'tomorrow' | '3d' | 'nextWeek') => {
+  const applyPreset = (preset: '1m' | '2h' | 'tomorrow' | '3d' | 'nextWeek') => {
     const now = new Date();
-    if (preset === '2h') {
+    if (preset === '1m') {
+      now.setMinutes(now.getMinutes() + 1);
+    } else if (preset === '2h') {
       now.setHours(now.getHours() + 2);
     } else if (preset === 'tomorrow') {
       now.setDate(now.getDate() + 1);
@@ -164,7 +181,14 @@ export const QuickReminderModal: React.FC<Props> = ({
               <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
                 קיצורי זמנים מהירים
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyPreset('1m')}
+                  className="py-1.5 px-2 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 text-amber-700 dark:text-amber-300 transition-colors border border-amber-200/70 dark:border-amber-800/40 text-center"
+                >
+                  בעוד דקה
+                </button>
                 <button
                   type="button"
                   onClick={() => applyPreset('2h')}
@@ -199,7 +223,7 @@ export const QuickReminderModal: React.FC<Props> = ({
             {/* Exact Date & Time */}
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                תאריך ושעה מדויקים
+                תאריך ושעה מדויקים (יקפיץ Toast + צליל התראה עם פתיחה ישירה)
               </label>
               <div className="relative">
                 <input
@@ -207,28 +231,106 @@ export const QuickReminderModal: React.FC<Props> = ({
                   value={dateTime}
                   onChange={e => setDateTime(e.target.value)}
                   required
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 text-sm font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500/50"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 text-sm font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500/50 tabular-nums"
                 />
               </div>
             </div>
 
-            {/* Priority */}
+            {/* Alert Sound Selector & Preview */}
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10">
+              <div className="flex items-center gap-2 min-w-0">
+                <Volume2 className="w-4 h-4 text-indigo-500 shrink-0" />
+                <label htmlFor="reminder-sound-select" className="text-xs font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  צליל התראה:
+                </label>
+                <select
+                  id="reminder-sound-select"
+                  value={alertSound}
+                  onChange={(e) => {
+                    const nextSound = e.target.value as ReminderSoundType;
+                    setAlertSound(nextSound);
+                    setReminderSoundPreference(nextSound);
+                    playReminderChime(nextSound);
+                  }}
+                  className="text-xs font-bold bg-white dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/40"
+                >
+                  {SOUND_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={() => playReminderChime(alertSound)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition-colors shrink-0"
+              >
+                <Play className="w-3 h-3" />
+                <span>בדוק צליל</span>
+              </button>
+            </div>
+
+            {/* Priority Selection Menu */}
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                רמת דחיפות (Priority)
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="priority-select" className="block text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                  רמת עדיפות למשימה (Priority)
+                </label>
+                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                  priority === 'high'
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-400'
+                    : priority === 'low'
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400'
+                      : 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400'
+                }`}>
+                  {priority === 'high' ? 'עדיפות גבוהה ⚡' : priority === 'low' ? 'עדיפות נמוכה' : 'עדיפות בינונית'}
+                </span>
+              </div>
+
+              {/* Native Dropdown Menu */}
+              <div className="relative mb-2">
+                <select
+                  id="priority-select"
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as ReminderPriority)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-white/10 text-sm font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500/50 cursor-pointer appearance-none transition-all"
+                >
+                  <option value="low">🟢 עדיפות נמוכה (Low)</option>
+                  <option value="medium">🟡 עדיפות בינונית (Medium)</option>
+                  <option value="high">🔴 עדיפות גבוהה (High)</option>
+                </select>
+                <div className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400 text-xs">
+                  ▼
+                </div>
+              </div>
+
+              {/* Quick Clickable Priority Pills */}
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => setPriority('normal')}
+                  onClick={() => setPriority('low')}
                   className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition-all flex items-center justify-center gap-1.5 ${
-                    priority === 'normal'
-                      ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-300 dark:border-blue-700 shadow-2xs'
-                      : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-slate-100'
+                    priority === 'low'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-300 dark:border-emerald-700 shadow-2xs'
+                      : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-slate-100 dark:hover:bg-white/10'
                   }`}
                 >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>רגיל</span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span>נמוכה</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPriority('medium')}
+                  className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition-all flex items-center justify-center gap-1.5 ${
+                    priority === 'medium'
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-300 dark:border-amber-700 shadow-2xs'
+                      : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-slate-100 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 text-amber-500" />
+                  <span>בינונית</span>
                 </button>
 
                 <button
@@ -236,25 +338,12 @@ export const QuickReminderModal: React.FC<Props> = ({
                   onClick={() => setPriority('high')}
                   className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition-all flex items-center justify-center gap-1.5 ${
                     priority === 'high'
-                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-300 dark:border-amber-700 shadow-2xs'
-                      : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-slate-100'
-                  }`}
-                >
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>גבוה</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPriority('urgent')}
-                  className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition-all flex items-center justify-center gap-1.5 ${
-                    priority === 'urgent'
                       ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-300 dark:border-rose-700 shadow-2xs'
-                      : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-slate-100'
+                      : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-slate-100 dark:hover:bg-white/10'
                   }`}
                 >
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>דחוף ⚡</span>
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
+                  <span>גבוהה</span>
                 </button>
               </div>
             </div>

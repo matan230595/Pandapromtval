@@ -27,10 +27,45 @@ export const SmartVariablesModal: React.FC<Props> = ({ isOpen, onClose, original
 
   useEffect(() => {
     if (isOpen) {
-      setValues({});
+      const now = new Date();
+      const dateStr = now.toLocaleDateString('he-IL');
+      const timeStr = now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+      const dayNames = ['יום ראשון', 'יום שני', 'יום שלישי', 'יום רביעי', 'יום חמישי', 'יום שישי', 'שבת'];
+      const dayStr = dayNames[now.getDay()];
+      const initialVals: Record<string, string> = {};
+
+      variables.forEach(v => {
+        const upper = v.trim().toUpperCase();
+        if (upper === 'DATE' || upper === 'CURRENT_DATE' || upper === 'תאריך') {
+          initialVals[v] = dateStr;
+        } else if (upper === 'TIME' || upper === 'CURRENT_TIME' || upper === 'שעה') {
+          initialVals[v] = timeStr;
+        } else if (upper === 'DAY_OF_WEEK' || upper === 'DAY' || upper === 'יום') {
+          initialVals[v] = dayStr;
+        } else if (upper === 'PLATFORM' || upper === 'MODEL') {
+          initialVals[v] = 'ChatGPT';
+        }
+      });
+
+      setValues(initialVals);
       setCopied(false);
+
+      // Async clipboard resolution if present
+      if (variables.some(v => v.trim().toUpperCase() === 'CLIPBOARD') && navigator.clipboard?.readText) {
+        navigator.clipboard.readText().then(clip => {
+          if (clip) {
+            setValues(prev => {
+              const updated = { ...prev };
+              variables.forEach(v => {
+                if (v.trim().toUpperCase() === 'CLIPBOARD') updated[v] = clip;
+              });
+              return updated;
+            });
+          }
+        }).catch(() => {});
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, variables]);
 
   const previewText = useMemo(() => {
     let text = originalText;
@@ -69,7 +104,7 @@ export const SmartVariablesModal: React.FC<Props> = ({ isOpen, onClose, original
           initial={{ scale: 0.95, opacity: 0, y: 10 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.95, opacity: 0, y: 10 }}
-          className="bg-white dark:bg-[#111] rounded-2xl shadow-xl border border-slate-200 dark:border-white/10 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+          className="bg-white dark:bg-[#111] rounded-2xl shadow-xl border border-slate-200 dark:border-white/10 w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden"
           dir="rtl"
         >
           <div className="flex items-center justify-between p-4 lg:p-6 border-b border-slate-100 dark:border-white/5">
@@ -89,18 +124,29 @@ export const SmartVariablesModal: React.FC<Props> = ({ isOpen, onClose, original
 
           <div className="flex-1 overflow-y-auto p-4 lg:p-6 flex flex-col md:flex-row gap-6">
             <div className="flex-1 space-y-4">
-              {variables.map(v => (
-                <div key={v}>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1.5">{v}</label>
-                  <input
-                    type="text"
-                    value={values[v] || ''}
-                    onChange={e => setValues({ ...values, [v]: e.target.value })}
-                    placeholder={`הזן ${v}...`}
-                    className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-blue-500/50 text-sm text-slate-900 dark:text-white"
-                  />
-                </div>
-              ))}
+              {variables.map(v => {
+                const upper = v.trim().toUpperCase();
+                const isSystem = ['DATE', 'TIME', 'CURRENT_DATE', 'CURRENT_TIME', 'PLATFORM', 'MODEL', 'תאריך', 'שעה'].includes(upper);
+                return (
+                  <div key={v}>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">{v}</label>
+                      {isSystem && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-bold">
+                          משתנה מערכת (אוטומטי)
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={values[v] || ''}
+                      onChange={e => setValues({ ...values, [v]: e.target.value })}
+                      placeholder={`הזן ${v}...`}
+                      className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-blue-500/50 text-sm text-slate-900 dark:text-white"
+                    />
+                  </div>
+                );
+              })}
             </div>
             
             <div className="flex-1 flex flex-col">

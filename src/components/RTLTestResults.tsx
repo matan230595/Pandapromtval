@@ -17,7 +17,7 @@ export const RTLTestResults = ({ onClose }: { onClose: () => void }) => {
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="bg-white dark:bg-[#111] rounded-2xl shadow-2xl border border-slate-200 dark:border-white/10 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
+        className="bg-white dark:bg-[#111] rounded-2xl shadow-2xl border border-slate-200 dark:border-white/10 w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden"
         dir="rtl"
       >
         <div className="flex items-center justify-between p-6 border-b border-slate-200 dark:border-white/10">

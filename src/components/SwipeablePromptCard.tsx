@@ -39,6 +39,14 @@ export const SwipeablePromptCard: React.FC<Props> = ({ children, onArchive, disa
     const distance = touchStart - touchEnd;
     const isLeftSwipe = distance > minSwipeDistance;
     if (isLeftSwipe) {
+      // Trigger haptic feedback if supported
+      try {
+        if (typeof navigator !== 'undefined' && navigator.vibrate) {
+          navigator.vibrate([40, 30, 40]);
+        }
+      } catch (e) {
+        // Ignore vibration errors on unsupported platforms
+      }
       onArchive();
     }
     setOffsetX(0);

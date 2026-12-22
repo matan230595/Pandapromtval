@@ -95,7 +95,7 @@ export const CalendarHeatmap: React.FC<Props> = ({ prompts }) => {
         <span>לפני 6 חודשים</span>
         <div className="flex items-center gap-1.5">
           <span>פחות</span>
-          <div className="w-3 h-3 rounded-sm bg-slate-100 dark:bg-white/[0.03] border border-slate-200" />
+          <div className="w-3 h-3 rounded-sm bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10" />
           <div className="w-3 h-3 rounded-sm bg-indigo-300 dark:bg-indigo-900/60" />
           <div className="w-3 h-3 rounded-sm bg-indigo-500 dark:bg-indigo-600" />
           <div className="w-3 h-3 rounded-sm bg-indigo-700 dark:bg-indigo-500" />

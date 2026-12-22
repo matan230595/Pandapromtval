@@ -83,9 +83,9 @@ export const EnterpriseSuiteModal: React.FC<Props> = ({
     { id: 6, title: '6. כספת מפתחות API מוצפנת', icon: Key, desc: 'אחסון מפתחות אישיים עם הגנת מוצפנת וניהול מכסות.' },
     { id: 7, title: '7. תזמון אוטומטי (Cron Prompts)', icon: Clock, desc: 'המרת פרומפטים למשימות רקע תקופתיות אוטומטיות.' },
     { id: 8, title: '8. הגנה מפני פריצות (Jailbreak Shield)', icon: Shield, desc: 'בדיקת אבטחה מונעת הזרקות קוד והוראות זדוניות.' },
-    { id: 9, title: '9. קנבס תהליכים ויזואלי (DAG)', icon: GitMerge, desc: 'חיבור גרפי של מספר פרומפטים בשרשרת לוגית.' },
+    { id: 9, title: '9. סטודיו שרשראות פרומפטים (Chain Studio)', icon: GitMerge, desc: 'הרצת שרשראות AI רב-שלביות מול Gemini עם משתנים, תבניות והיסטוריית הרצות.' },
     { id: 10, title: '10. נקודות קצה REST API', icon: Terminal, desc: 'הפיכת כל פרומפט ל-API ציבורי עם קוד SDK מוכן.' },
-    { id: 11, title: '11. אופטימיזציה ודחיסת פרומפטים', icon: Sparkles, desc: 'כיווץ מילים מיותרות וחיסכון בעלויות אינפרנס.' },
+    { id: 11, title: '11. מאמן פרומפטים AI (רובריקה + Diff)', icon: Sparkles, desc: 'אבחון ב-6 מדדי איכות, שכתוב ממוקד וצמצום טוקנים עם השוואה מילה-במילה.' },
     { id: 12, title: '12. ערכות נושא וצבעים דינמיים', icon: Sliders, desc: 'התאמה אישית של פלטת צבעים, מיתוג וסגנון ויזואלי.' },
   ];
 
@@ -144,7 +144,7 @@ export const EnterpriseSuiteModal: React.FC<Props> = ({
                   <button
                     key={f.id}
                     onClick={() => setActiveTab(f.id)}
-                    className={`w-full text-right p-3 rounded-2xl transition-all flex items-start gap-3 ${
+                    className={`w-full text-start p-3 rounded-2xl transition-all flex items-start gap-3 ${
                       isActive 
                         ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20' 
                         : 'hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300'
@@ -303,7 +303,7 @@ export const EnterpriseSuiteModal: React.FC<Props> = ({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/5 text-xs">
                       <span className="font-bold text-slate-800 dark:text-slate-200">matan1995el@gmail.com (משתמש ראשי)</span>
-                      <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 font-bold">Owner / Admin</span>
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 font-bold">בעלים / מנהל</span>
                     </div>
                   </div>
                 </div>
@@ -391,10 +391,10 @@ export const EnterpriseSuiteModal: React.FC<Props> = ({
                 <div className="space-y-4 animate-in fade-in duration-200">
                   <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
                     <GitMerge className="w-4 h-4 text-indigo-500" />
-                    9. קנבס תהליכים ויזואלי (Visual DAG Workflow Canvas) & שרשור פרומפטים
+                    9. סטודיו שרשראות פרומפטים (Prompt Chain Studio) ותרשים זרימה מסונכרן
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    תרשים זרימה המציג את שרשרת הפרומפטים המקושרים (Chain) והעברת הנתונים בין שלב לשלב.
+                    הרץ שרשראות פרומפטים מקצה לקצה מול Gemini עם הזרקת {'{{input}}'} ו-{'{{prev_output}}'}, שליטה במודל וברמת חשיבה לכל שלב, ושמירת היסטוריית הרצות ותוצרים לספרייה.
                   </p>
                   <div className="p-6 bg-slate-50 dark:bg-[#1a1a1a] rounded-2xl border border-slate-200 dark:border-white/10 flex flex-col items-center justify-center gap-4">
                     <div className="flex items-center justify-center gap-4">
